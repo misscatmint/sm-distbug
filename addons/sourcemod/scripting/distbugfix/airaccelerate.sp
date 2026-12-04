@@ -173,6 +173,10 @@ public MRESReturn Detour_AirAcceleratePost(Address gameMovement, DHookParam para
 	GetClientEyeAngles(client, angles);
 	g_pd[client].tickCall.currentYaw = angles[1];
 
+	// AirMove adds the base velocity before TryPlayerMove.
+	float baseVelocity[3];
+	GetEntPropVector(client, Prop_Data, "m_vecBaseVelocity", baseVelocity);
+	AddVectors(g_pd[client].tickCall.velocityPost, baseVelocity, g_pd[client].tickMoveVelocityPre);
 	moveClient = client;
 	moveData = GetMoveData(gameMovement);
 	return MRES_Ignored;
@@ -185,6 +189,7 @@ public MRESReturn Detour_TryPlayerMovePost(DHookReturn ret, DHookParam params)
 		return MRES_Ignored;
 	}
 	GetMoveDataVelocity(moveData, g_pd[moveClient].tickMoveVelocity);
+	g_pd[moveClient].tickMoveCalled = true;
 	moveClient = 0;
 	return MRES_Ignored;
 }
@@ -202,6 +207,12 @@ public MRESReturn Hook_AddToTouched(DHookReturn ret, DHookParam params)
 	{
 		g_pd[moveClient].tickFloorHit = true;
 		params.GetObjectVarVector(1, traceEndposOffset, ObjectValueType_Vector, g_pd[moveClient].tickFloorContact);
+	}
+	g_pd[moveClient].tickTouched = true;
+	// A touch whose hit normal leans sideways is a wall, not a floor or ceiling.
+	if (FloatAbs(normal[0]) > JS_EPSILON || FloatAbs(normal[1]) > JS_EPSILON)
+	{
+		g_pd[moveClient].tickSideTouched = true;
 	}
 	return MRES_Ignored;
 }

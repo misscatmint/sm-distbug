@@ -199,6 +199,26 @@ void PrintStats(int client, PlayerData pd)
 		}
 	}
 
+	if (IsLadderJump(pd.jumpType) && pd.ladderTicks * GetTickInterval() <= MAX_AIR_SECONDS)
+	{
+		char attached[16];
+		FormatRounded(attached, sizeof(attached), pd.ladderTicks * GetTickInterval(), 4);
+		char grab[32];
+		// A chain's later glides rise from the glide before, so the jump belongs to the chain's first, and a press on the ladder (an early grab) always starts a chain.
+		if (pd.jumpType == JUMPTYPE_LAG && (pd.lastJumpType != JUMPTYPE_LAG || pd.jumpGrab < 0) && pd.jumpGrab <= MAX_GRAB_TICKS)
+		{
+			if (pd.jumpGrab == 0)
+			{
+				strcopy(grab, sizeof(grab), " | ✓ Grab");
+			}
+			else
+			{
+				FormatEx(grab, sizeof(grab), " | %s%i Grab", pd.jumpGrab > 0 ? "+" : "", pd.jumpGrab);
+			}
+		}
+		ClientAndSpecsPrintConsole(client, "\nLadder: %ss Attached%s", attached, grab);
+	}
+
 	char forwardRow[1024];
 	char keysLeft[1024];
 	char keysRight[1024];
@@ -310,7 +330,14 @@ void FormatGainEff(float gain, float maxGain, char[] buffer, int maxlength)
 
 void FormatOffset(PlayerData pd, char[] buffer, int maxlength)
 {
-	FormatRounded(buffer, maxlength, pd.landPos[2] - pd.jumpPos[2], 2);
+	bool lag = pd.jumpType == JUMPTYPE_LAG;
+	// A glide ending at the next grab has no landing to compare with its start floor.
+	if (lag && pd.jumpGrabbedLadder)
+	{
+		strcopy(buffer, maxlength, "N/A");
+		return;
+	}
+	FormatRounded(buffer, maxlength, pd.landPos[2] - (lag ? pd.lagFloorZ : pd.jumpPos[2]), 2);
 	if (buffer[0] != '-')
 	{
 		Format(buffer, maxlength, "+%s", buffer);
@@ -349,12 +376,13 @@ char GetButtonLetter(int button)
 
 bool HasRelease(PlayerData pd)
 {
-	return pd.jumpType == JUMPTYPE_LJ || pd.jumpType == JUMPTYPE_LAJ || pd.jumpType == JUMPTYPE_WJ;
+	return pd.jumpType == JUMPTYPE_LJ || IsLadderJump(pd.jumpType) || pd.jumpType == JUMPTYPE_WJ;
 }
 
 bool HasTick(PlayerData pd)
 {
-	return pd.jumpType == JUMPTYPE_BH || pd.jumpType == JUMPTYPE_CBH || pd.jumpType == JUMPTYPE_WJ;
+	return pd.jumpType == JUMPTYPE_BH || pd.jumpType == JUMPTYPE_MBH || pd.jumpType == JUMPTYPE_DBH
+		|| pd.jumpType == JUMPTYPE_WJ;
 }
 
 void FormatConsoleHeader(PlayerData pd, char[] buffer, int maxlength)
@@ -384,11 +412,19 @@ void FormatConsoleHeader(PlayerData pd, char[] buffer, int maxlength)
 		FormatRounded(segments[count], sizeof(segments[]), -pd.jumpLandEdge, 2);
 		StrCat(segments[count++], sizeof(segments[]), " Miss");
 	}
-	char brackets[128];
+	char brackets[256];
 	if (count)
 	{
 		ImplodeStrings(segments, count, " | ", brackets, sizeof(brackets));
 		Format(brackets, sizeof(brackets), " [%s]", brackets);
+	}
+	if (pd.jumpTypeReason[0])
+	{
+		Format(brackets, sizeof(brackets), "%s (%s)", brackets, pd.jumpTypeReason);
+	}
+	if (pd.jumpReason[0])
+	{
+		Format(brackets, sizeof(brackets), "%s (%s)", brackets, pd.jumpReason);
 	}
 
 	char release[32];
@@ -458,7 +494,7 @@ void FormatConsoleHeader(PlayerData pd, char[] buffer, int maxlength)
 		"%i %s | %s%% Sync | %s Pre | %s Max | %i%% BA | %i%% OL | %i%% DA | %s Height%s%s\n"...\
 		"%s GainEff | %s Airpath | %s Deviation | %s Airtime | %s Offset | %s/%s Crouched | %s Jumpoff Angle",
 		pd.failedJump ? "FAILED " : "",
-		g_jumpTypes[pd.jumpType],
+		pd.jumpType == JUMPTYPE_FALL ? "Fall" : g_jumpTypes[pd.jumpType],
 		distance,
 		brackets,
 
@@ -502,10 +538,17 @@ bool HasMiss(PlayerData pd)
 	return pd.jumpLandEdge < 0.0 && pd.jumpLandEdge > -MAX_EDGE;
 }
 
+bool DoesJumpCount(PlayerData pd)
+{
+	return !pd.failedJump && !pd.jumpLower && !pd.jumpHigher && !pd.jumpReason[0] && !pd.jumpTypeReason[0]
+		&& pd.jumpType != JUMPTYPE_FALL;
+}
+
 void FormatChatStats(int client, PlayerData pd)
 {
 	char color[8] = "{l}";
-	if (pd.failedJump)
+	// A LAG has no fair distance tiers, so it stays grey.
+	if (!DoesJumpCount(pd) || pd.jumpType == JUMPTYPE_LAG)
 	{
 		strcopy(color, sizeof(color), "{g}");
 	}
@@ -739,7 +782,7 @@ void BuildConsoleGraph(int client, PlayerData pd, char[] forwardRow, char[] keys
 	{
 		SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, '>', '>', '>', '>', '>', '>');
 	}
-	else if (prevKnown && prevAir && prevContact)
+	else if (prevKnown && prevAir && (prevContact || pd.landedByJumpbug))
 	{
 		SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, 'v', 'v', 'v', 'v', 'v', 'v');
 	}

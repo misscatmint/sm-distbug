@@ -14,7 +14,9 @@
 
 #define MAX_EDGE        32.0
 #define MAX_JUMP_FRAMES	150 // for frame based arrays
-#define MAX_BHOP_FRAMES	8
+#define MAX_BHOP_FRAMES	5 // GOKZ's bhop window
+#define MAX_CROUCHBUG_TICKS 6 // GOKZ's duckbug window: a jump this soon after a crouchbug landing doesn't count
+#define MAX_GRAB_TICKS  10 // the most ticks a LAG's grab can come after its jump and still get a Grab mark
 #define RUNUP_TICKS     16
 #define MAX_RUNUP_TICKS 64 // also holds a weirdjump's whole fall
 #define MAX_TICKS       (MAX_RUNUP_TICKS + MAX_JUMP_FRAMES)
@@ -22,6 +24,15 @@
 #define RELEASE_HELD    9999 // the forward key was still held at landing
 #define RELEASE_NO_KEY  -9999 // the forward key wasn't held in the RUNUP_TICKS before the reference
 #define JS_EPSILON      0.03125 // speed change too small to count as gain
+#define JS_TOUCH_GRACE_PERIOD           0.04
+#define JS_SPEED_MODIFICATION_TOLERANCE 0.1
+#define EPSILON                         0.000001
+#define JS_MAX_PUSH_TICKS               2 // a push this close before takeoff is in the takeoff speed
+#define MAX_AIR_SECONDS                 10 // a jump still in the air this long ends there, which bounds its stored ticks
+#define NOCLIP_RESET_TICKS              4 // GOKZ's noclip delay: no jump is reported this soon after noclip
+#define MAX_WEIRDJUMP_DROP              (64.0 + JS_EPSILON)
+#define MIN_DROPBHOP_DROP               1.5
+#define MAX_DROPBHOP_DROP               132.0
 
 #define MAX_COOKIE_SIZE 32
 
@@ -44,8 +55,13 @@ enum JumpType
 	JUMPTYPE_LJ,  // longjump
 	JUMPTYPE_WJ,  // weirdjump
 	JUMPTYPE_LAJ, // ladderjump
+	JUMPTYPE_LAG, // ladder glide
 	JUMPTYPE_BH,  // bunnyhop
-	JUMPTYPE_CBH, // crouched bunnyhop
+	JUMPTYPE_MBH, // multi bunnyhop
+	JUMPTYPE_DBH, // drop bunnyhop
+	JUMPTYPE_LAH, // ladderhop
+	JUMPTYPE_JB,  // jumpbug
+	JUMPTYPE_FALL, // walk-off
 };
 
 enum JumpDir
@@ -245,7 +261,9 @@ enum struct PlayerData
 	
 	float jumpGroundZ;
 	bool ladderTopInside; // the LAJ's ladder-top trace started inside the ladder, so it found no top
+	float lagFloorZ; // a LAG's Height and Offset reference, the ground under floorPos when it left the ladder
 	float jumpPos[3]; // where the jump left from, on the ground under it except for a LAJ
+	float takeoffZ; // jumpPos[2], kept through ResetJump for the next jump's type
 	float jumpAngles[3];
 	float landGroundZ;
 	float landPos[3];
@@ -254,6 +272,23 @@ enum struct PlayerData
 	bool takeoffPending; // jumped this tick, and the move hasn't reached the air yet
 	bool failedJump;
 	bool jumpGotFailstats;
+	bool jumpLower; // landed lower than it took off
+	bool jumpHigher; // landed higher than it took off
+	bool landedByJumpbug; // ended where a jumpbug touched down
+	bool jumpGrabbedLadder; // ended by grabbing a ladder
+	char jumpReason[64]; // the reason the jump doesn't count, if any
+	char jumpTypeReason[64]; // why the jump breaks its type's rules, if it does
+	int jumpTouchTicks;
+	float jumpTickSpeed; // the last tick's 2D speed as GOKZ keeps it, for "Invalid gains"
+	bool hitHeadWhileRising; // the last jump touched something while rising, which keeps until the next jump starts
+	int lastNoclipTick;
+	int lastPushTick;
+	int lastTeleportTick;
+	int lastJumpHeldTick;
+	int lastJumpTick; // the tick of the last engine jump event
+	int crouchbugTick; // the tick of the last crouchbug landing, or -1
+	bool ladderGlide; // jump held, inside the window the grab opened, on every ladder tick since the grab or a jump pressed on the ladder
+	float floorPos[3]; // where the player last stood on the ground, off a ladder
 	
 	// jump data
 	JumpType jumpType;
@@ -271,6 +306,7 @@ enum struct PlayerData
 	float jumpJumpoffAngle;
 	int jumpAirtime;
 	int jumpRelease;
+	int jumpGrab; // a LAG's grab against its last jump, in ticks
 	int releaseRef; // index in ticks of the tick Release counts from
 	int releaseEarly; // ticks the forward key was up before releaseRef, or RELEASE_NO_KEY
 	int jumpDuck;
@@ -288,6 +324,11 @@ enum struct PlayerData
 	float tickMoveVelocity[3];
 	bool tickFloorHit;
 	float tickFloorContact[3];
+	// Whether that move ran, its velocity before it, and its touches.
+	bool tickMoveCalled;
+	float tickMoveVelocityPre[3];
+	bool tickTouched;
+	bool tickSideTouched;
 	// A teleport during the tracked jump, and when it came after this tick's move, the player just before it.
 	bool teleportedBeforeMove;
 	bool teleportedAfterMove;

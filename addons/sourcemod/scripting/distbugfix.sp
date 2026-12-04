@@ -27,8 +27,13 @@ char g_jumpTypes[JumpType][] = {
 	"LJ",
 	"WJ",
 	"LAJ",
+	"LAG",
 	"BH",
-	"CBH",
+	"MBH",
+	"DBH",
+	"LAH",
+	"JB",
+	"FL",
 };
 
 stock char g_szStrafeType[StrafeType][] = {
@@ -61,8 +66,13 @@ stock bool g_jumpTypePrintable[JumpType] = {
 	true, // longjump
 	true, // weirdjump
 	true, // ladderjump
+	true, // ladder glide
 	true, // bunnyhop
-	true, // ducked bunnyhop
+	true, // multi bunnyhop
+	true, // drop bunnyhop
+	true, // ladderhop
+	true, // jumpbug
+	true, // fall
 };
 
 stock char g_jumpDirString[JumpDir][] = {
@@ -157,12 +167,20 @@ public void OnPluginStart()
 	g_jumpRange[JUMPTYPE_BH][0] = CreateConVar("distbug_bh_min_dist", "210.0");
 	g_jumpRange[JUMPTYPE_BH][1] = CreateConVar("distbug_bh_max_dist", "390.0");
 	
-	g_jumpRange[JUMPTYPE_CBH][0] = CreateConVar("distbug_cbh_min_dist", "200.0");
-	g_jumpRange[JUMPTYPE_CBH][1] = CreateConVar("distbug_cbh_max_dist", "390.0");
+	for (int i = 0; i < 2; i++)
+	{
+		g_jumpRange[JUMPTYPE_MBH][i] = g_jumpRange[JUMPTYPE_BH][i];
+		g_jumpRange[JUMPTYPE_DBH][i] = g_jumpRange[JUMPTYPE_BH][i];
+		g_jumpRange[JUMPTYPE_JB][i] = g_jumpRange[JUMPTYPE_BH][i];
+		g_jumpRange[JUMPTYPE_LAH][i] = g_jumpRange[JUMPTYPE_LAJ][i];
+		g_jumpRange[JUMPTYPE_LAG][i] = g_jumpRange[JUMPTYPE_LAJ][i];
+		g_jumpRange[JUMPTYPE_FALL][i] = g_jumpRange[JUMPTYPE_WJ][i];
+	}
 	
 	AutoExecConfig(.name = DISTBUG_CONFIG_NAME);
 	
 	HookEvent("player_jump", Event_PlayerJump);
+	HookEvent("player_spawn", Event_PlayerSpawn);
 	
 	for (int client = 0; client <= MAXPLAYERS; client++)
 	{
@@ -206,11 +224,25 @@ public void OnClientConnected(int client)
 	OnClientConnected_Clientprefs(client);
 }
 
+public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	ResetJump(g_pd[client]);
+	g_pd[client].hitHeadWhileRising = false;
+	g_pd[client].crouchbugTick = -1;
+	g_pd[client].lastTeleportTick = g_pd[client].tickCount;
+	for (int i = 0; i < MAX_RUNUP_TICKS; i++)
+	{
+		g_tickRing[client][i].tickCount = -1;
+	}
+}
+
 public void OnClientPutInServer(int client)
 {
 	SDKHook(client, SDKHook_PostThinkPost, PlayerPostThink);
 	OnClientPutInServer_Teleport(client);
 	g_pd[client].tickCount = 0;
+	g_pd[client].crouchbugTick = -1;
 }
 
 public void OnClientCookiesCached(int client)
@@ -224,41 +256,22 @@ public void Event_PlayerJump(Event event, const char[] name, bool dontBroadcast)
 	if (GCIsValidClient(client, true))
 	{
 		g_pd[client].airFromJump = true;
-		bool duckbhop = !!(g_pd[client].flags & FL_DUCKING);
-		float groundOffset = GetGroundZ(client, g_pd[client].position) - GetGroundZ(client, g_pd[client].lastGroundPos);
-		JumpType jumpType = JUMPTYPE_NONE;
-		if (g_pd[client].framesOnGround <= MAX_BHOP_FRAMES)
+		g_pd[client].lastJumpTick = g_pd[client].tickCount;
+		// A press that leaves the player on the ladder came inside the grab's window and starts its glide, not a jump.
+		if (g_pd[client].movetype == MOVETYPE_LADDER && GetEntityMoveType(client) == MOVETYPE_LADDER)
 		{
-			if (g_pd[client].lastGroundPosWalkedOff && groundOffset < 0.0)
-			{
-				jumpType = JUMPTYPE_WJ;
-			}
-			else
-			{
-				if (duckbhop)
-				{
-					jumpType = JUMPTYPE_CBH;
-				}
-				else
-				{
-					jumpType = JUMPTYPE_BH;
-				}
-			}
+			return;
 		}
-		else
+		char typeReason[64];
+		JumpType jumpType = GetJumpType(client, g_pd[client], typeReason, sizeof(typeReason));
+		if (jumpType == JUMPTYPE_JB && g_pd[client].trackingJump)
 		{
-			jumpType = JUMPTYPE_LJ;
+			OnPlayerLanded(client, g_pd[client], g_failstatPD[client], true);
 		}
+		OnPlayerJumped(client, g_pd[client], jumpType);
+		g_pd[client].takeoffPending = true;
+		strcopy(g_pd[client].jumpTypeReason, sizeof(PlayerData::jumpTypeReason), typeReason);
 		
-		if (jumpType != JUMPTYPE_NONE)
-		{
-			OnPlayerJumped(client, g_pd[client], jumpType);
-			g_pd[client].takeoffPending = true;
-		}
-		
-		// This tick's PostThink reads this position as lastPosition, so the
-		// jump doesn't count as a walk-off there.
-		g_pd[client].lastGroundPos = g_pd[client].position;
 		g_pd[client].lastGroundPosWalkedOff = false;
 	}
 }
@@ -384,14 +397,19 @@ public Action CommandHelp(int client, int args)
 		"Miss           how far short of the landing block's edge you fell\n" ...\
 		"Pre            speed when you jumped\n" ...\
 		"Max            top speed in the air\n" ...\
-		"Height         highest point above takeoff");
-	PrintToConsole(client, "%s", "Release        ticks from takeoff to letting go of the forward key (- early, + late,\n" ...\
+		"Height         highest point above takeoff, or for a LAG above the floor it\n" ...\
+		"               started on\n" ...\
+		"Release        ticks from takeoff to letting go of the forward key (- early, + late,\n" ...\
 		"               ✗ more than 10 late)\n" ...\
 		"Tick           ✓ jumped on the first tick after landing, +N that many ticks later\n" ...\
-		"Airpath        your path's length over the straight distance (1 is straight)\n" ...\
+		"Attached       seconds from grabbing the ladder to leaving it, up to 10 (LAJ, LAG)\n" ...\
+		"Grab           ticks from your jump to grabbing the ladder on a LAG (+ grabbed\n" ...\
+		"               after jumping, within 10, ✓ same tick, - jumped after grabbing)");
+	PrintToConsole(client, "%s", "Airpath        your path's length over the straight distance (1 is straight)\n" ...\
 		"Deviation      how far sideways you landed from a straight jump\n" ...\
 		"Airtime        seconds in the air\n" ...\
-		"Offset         how much higher (+) or lower (-) you landed than you jumped\n" ...\
+		"Offset         how much higher (+) or lower (-) you landed than you jumped,\n" ...\
+		"               or for a LAG than the floor it started on\n" ...\
 		"Crouched       seconds ducked right before landing / in the whole jump\n" ...\
 		"Jumpoff Angle  degrees between where you looked at takeoff and where you went\n" ...\
 		"Stamina        jump fatigue when you jumped: your upward speed was that % lower (VNL)");
@@ -422,6 +440,17 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 	
 	g_pd[client].sidemove    = vel[1];
 	g_pd[client].forwardmove = vel[0];
+	if (buttons & IN_JUMP)
+	{
+		g_pd[client].lastJumpHeldTick = g_pd[client].tickCount;
+	}
+	// Read before the move, which applies a base velocity set by an output and clears it, as GOKZ reads it.
+	float baseVelocity[3];
+	GetEntPropVector(client, Prop_Data, "m_vecBaseVelocity", baseVelocity);
+	if (FloatAbs(baseVelocity[0]) > EPSILON || FloatAbs(baseVelocity[1]) > EPSILON || FloatAbs(baseVelocity[2]) > EPSILON)
+	{
+		g_pd[client].lastPushTick = g_pd[client].tickCount;
+	}
 	
 	return Plugin_Continue;
 }
@@ -452,6 +481,23 @@ public void PlayerPostThink(int client)
 	}
 	GetEntPropVector(client, Prop_Send, "m_vecLadderNormal", g_pd[client].ladderNormal);
 	
+	// Read first, so the tick that leaves a ladder counts as the first in the air.
+	g_pd[client].lastMovetype = g_pd[client].movetype;
+	g_pd[client].movetype = GetEntityMoveType(client);
+	if (g_pd[client].movetype == MOVETYPE_LADDER)
+	{
+		// Jump held inside the window a grab opens leaves the speed untouched, which is a ladder glide.
+		bool gliding = g_pd[client].lastJumpHeldTick == g_pd[client].tickCount
+			&& GetEntPropFloat(client, Prop_Data, "m_ignoreLadderJumpTime") > GetGameTime();
+		bool grabbed = g_pd[client].lastMovetype != MOVETYPE_LADDER;
+		bool jumped = g_pd[client].lastJumpTick == g_pd[client].tickCount;
+		if (grabbed)
+		{
+			g_pd[client].ladderGrabTick = g_pd[client].tickCount;
+		}
+		g_pd[client].ladderGlide = gliding && (grabbed || jumped || g_pd[client].ladderGlide);
+	}
+
 	if (flags & FL_ONGROUND)
 	{
 		g_pd[client].framesInAir = 0;
@@ -461,13 +507,6 @@ public void PlayerPostThink(int client)
 	{
 		g_pd[client].framesInAir++;
 		g_pd[client].framesOnGround = 0;
-	}
-	
-	g_pd[client].lastMovetype = g_pd[client].movetype;
-	g_pd[client].movetype = GetEntityMoveType(client);
-	if (g_pd[client].movetype == MOVETYPE_LADDER && g_pd[client].lastMovetype != MOVETYPE_LADDER)
-	{
-		g_pd[client].ladderGrabTick = g_pd[client].tickCount;
 	}
 	g_pd[client].stamina = GCGetClientStamina(client);
 	g_pd[client].gravity = GetEntityGravity(client);
@@ -480,21 +519,44 @@ public void PlayerPostThink(int client)
 	// LJ stuff
 	RecordTick(g_pd[client]);
 
-	if (g_pd[client].framesInAir == 1)
+	if (g_pd[client].movetype == MOVETYPE_NOCLIP)
 	{
-		if (!GCVectorsEqual(g_pd[client].lastGroundPos, g_pd[client].lastPosition))
-		{
-			g_pd[client].lastGroundPos = g_pd[client].lastPosition;
-			g_pd[client].lastGroundPosWalkedOff = true;
-		}
+		g_pd[client].lastNoclipTick = g_pd[client].tickCount;
+	}
+	bool walkedOff;
+	if (g_pd[client].framesInAir == 1 && !g_pd[client].airFromJump)
+	{
+		g_pd[client].lastGroundPos = g_pd[client].lastPosition;
+		g_pd[client].lastGroundPosWalkedOff = true;
+		walkedOff = true;
 	}
 
 	if (!g_pd[client].trackingJump
 		&& g_pd[client].movetype == MOVETYPE_WALK
 		&& g_pd[client].lastMovetype == MOVETYPE_LADDER)
 	{
-		OnPlayerJumped(client, g_pd[client], JUMPTYPE_LAJ);
+		// Held to the window's end, a glide dismounts without rising, which stays a LAJ.
+		bool glided = g_pd[client].ladderGlide && g_pd[client].velocity[2] > 0.0;
+		OnPlayerJumped(client, g_pd[client], glided ? JUMPTYPE_LAG : JUMPTYPE_LAJ);
+		g_pd[client].lastGroundPosWalkedOff = false;
 		g_pd[client].airFromJump = true;
+	}
+
+	if (flags & FL_ONGROUND && g_pd[client].movetype != MOVETYPE_LADDER)
+	{
+		g_pd[client].floorPos = g_pd[client].position;
+	}
+
+	// A teleport into the air is no walk-off.
+	if (walkedOff
+		&& !g_pd[client].trackingJump
+		&& g_pd[client].movetype == MOVETYPE_WALK
+		&& g_pd[client].lastMovetype != MOVETYPE_LADDER
+		&& g_pd[client].lastTeleportTick != g_pd[client].tickCount)
+	{
+		OnPlayerJumped(client, g_pd[client], JUMPTYPE_FALL);
+		// It left the ground where the last ground tick ended.
+		SetTakeoff(client, g_pd[client], g_pd[client].lastPosition, g_pd[client].velocity);
 	}
 
 	if (g_pd[client].framesOnGround == 1)
@@ -511,7 +573,8 @@ public void PlayerPostThink(int client)
 	{
 		if (g_pd[client].trackingJump)
 		{
-			EndTeleportedJump(client, g_pd[client], g_failstatPD[client]);
+			g_pd[client].jumpReason[0] = '\0';
+			EndJumpInAir(client, g_pd[client], g_failstatPD[client], g_pd[client].position, "Teleported");
 		}
 		SwapTeleported(g_pd[client]);
 	}
@@ -524,6 +587,9 @@ public void PlayerPostThink(int client)
 	g_pd[client].tickCall.called = false;
 	g_pd[client].takeoffPending = false;
 	g_pd[client].tickFloorHit = false;
+	g_pd[client].tickMoveCalled = false;
+	g_pd[client].tickTouched = false;
+	g_pd[client].tickSideTouched = false;
 	g_pd[client].tickCount++;
 	
 	
@@ -571,7 +637,7 @@ void BuildRunup(int client, PlayerData pd)
 {
 	pd.runupTicks = 0;
 	pd.runupPrevKnown = false;
-	bool ladder = pd.jumpType == JUMPTYPE_LAJ;
+	bool ladder = IsLadderJump(pd.jumpType) || pd.jumpType == JUMPTYPE_LAH;
 	pd.ladderTicks = ladder ? pd.tickCount - pd.ladderGrabTick : 0;
 	int first = pd.tickCount;
 	for (int tick = pd.tickCount - 1; tick >= 0 && tick >= pd.tickCount - MAX_RUNUP_TICKS; tick--)
@@ -609,7 +675,7 @@ void BuildRunup(int client, PlayerData pd)
 	}
 
 	pd.forwardButton = g_jumpDirForwardButton[pd.jumpDir];
-	if (pd.jumpType == JUMPTYPE_LAJ)
+	if (IsLadderJump(pd.jumpType))
 	{
 		pd.forwardButton = IN_FORWARD;
 		// The key comes from the stay's last RUNUP_TICKS ticks, however much of it the run-up shows.
@@ -693,6 +759,95 @@ void ResetJump(PlayerData pd)
 	pd.jumpHeight = 0.0;
 	pd.jumpAirtime = 0;
 	pd.jumpAirpath = 0.0;
+	pd.jumpLower = false;
+	pd.jumpHigher = false;
+	pd.landedByJumpbug = false;
+	pd.jumpGrabbedLadder = false;
+	pd.jumpReason[0] = '\0';
+	pd.jumpTypeReason[0] = '\0';
+	pd.jumpTouchTicks = 0;
+}
+
+// A LAG is measured as a LAJ, except its Height and Offset, which start from its floor.
+bool IsLadderJump(JumpType jumpType)
+{
+	return jumpType == JUMPTYPE_LAJ || jumpType == JUMPTYPE_LAG;
+}
+
+JumpType GetJumpType(int client, PlayerData pd, char[] reason, int maxlength)
+{
+	if (pd.movetype == MOVETYPE_LADDER)
+	{
+		return JUMPTYPE_LAH;
+	}
+	if (pd.framesOnGround == 0)
+	{
+		return JUMPTYPE_JB;
+	}
+	if (pd.crouchbugTick != -1 && pd.tickCount - pd.crouchbugTick <= MAX_CROUCHBUG_TICKS)
+	{
+		strcopy(reason, maxlength, "Crouchbugged before");
+	}
+	if (pd.framesOnGround > MAX_BHOP_FRAMES)
+	{
+		return JUMPTYPE_LJ;
+	}
+	JumpType jumpType = GetBhopType(client, pd, reason, maxlength);
+	if (pd.hitHeadWhileRising)
+	{
+		strcopy(reason, maxlength, "Touched while rising before");
+	}
+	return jumpType;
+}
+
+JumpType GetBhopType(int client, PlayerData pd, char[] reason, int maxlength)
+{
+	float groundZ = GetGroundZ(client, pd.position);
+	if (pd.lastGroundPosWalkedOff)
+	{
+		float fall = GetGroundZ(client, pd.lastGroundPos) - groundZ;
+		if (fall <= 0.0)
+		{
+			strcopy(reason, maxlength, "No jump before");
+			return JUMPTYPE_BH;
+		}
+		if (fall > MAX_WEIRDJUMP_DROP)
+		{
+			char value[16];
+			FormatRounded(value, sizeof(value), fall, 1);
+			FormatEx(reason, maxlength, "Fell too far: %s/64.0 max", value);
+		}
+		return JUMPTYPE_WJ;
+	}
+	switch (pd.jumpType)
+	{
+		case JUMPTYPE_LJ:
+		{
+			float drop = pd.takeoffZ - groundZ;
+			if (drop < MIN_DROPBHOP_DROP)
+			{
+				return JUMPTYPE_BH;
+			}
+			if (drop > MAX_DROPBHOP_DROP)
+			{
+				char value[16];
+				FormatRounded(value, sizeof(value), drop, 1);
+				FormatEx(reason, maxlength, "Fell too far: %s/132.0 max", value);
+			}
+			return JUMPTYPE_DBH;
+		}
+		case JUMPTYPE_LAJ, JUMPTYPE_LAG, JUMPTYPE_LAH:
+		{
+			strcopy(reason, maxlength, "After a ladder");
+			return JUMPTYPE_BH;
+		}
+		case JUMPTYPE_NONE:
+		{
+			strcopy(reason, maxlength, "No jump before");
+			return JUMPTYPE_BH;
+		}
+	}
+	return JUMPTYPE_MBH;
 }
 
 bool IsWishspeedMovingLeft(float forwardspeed, float sidespeed, JumpDir jumpDir)
@@ -762,15 +917,26 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		// A teleport before this tick's move ends the jump with the tick before.
 		if (pd.teleportedBeforeMove || moveLength > g_maxvelocity.FloatValue * 1.73205081 * frametime)
 		{
-			EndTeleportedJump(client, pd, failstatPD);
+			pd.jumpReason[0] = '\0';
+			EndJumpInAir(client, pd, failstatPD, pd.lastPosition, "Teleported");
 			return;
 		}
 	}
 	
+	if (pd.lastMovetype == MOVETYPE_WALK && pd.movetype == MOVETYPE_LADDER)
+	{
+		pd.jumpGrabbedLadder = true;
+		// Each glide of a chain is its own LAG, ending at the next grab.
+		EndJumpInAir(client, pd, failstatPD, pd.lastPosition, pd.jumpType == JUMPTYPE_LAG ? "" : "Grabbed a ladder");
+		return;
+	}
+
 	if (pd.movetype != MOVETYPE_WALK)
 	{
 		ResetJump(pd);
 	}
+
+	CheckJumpValid(client, pd);
 
 	int beamIndex = pd.jumpAirtime;
 	SetJumpTick(client, pd.runupTicks + beamIndex, pd.tick);
@@ -804,7 +970,7 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		pd.jumpBeamColour[beamIndex] = JUMPBEAM_DUCK;
 	}
 	
-	float height = pd.position[2] - pd.jumpPos[2];
+	float height = pd.position[2] - (pd.jumpType == JUMPTYPE_LAG ? pd.lagFloorZ : pd.jumpPos[2]);
 	if (height > pd.jumpHeight)
 	{
 		pd.jumpHeight = height;
@@ -837,14 +1003,37 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		SubtractVectors(pd.position, pd.lastPosition, delta);
 		pd.jumpAirpath += GCGetVectorLength2D(delta);
 	}
+
+	if (pd.jumpAirtime >= RoundFloat(MAX_AIR_SECONDS / frametime) && !(pd.flags & FL_ONGROUND))
+	{
+		char reason[64];
+		FormatEx(reason, sizeof(reason), "In the air for more than %i seconds", MAX_AIR_SECONDS);
+		EndJumpInAir(client, pd, failstatPD, pd.position, reason);
+	}
 }
 
-// A teleport's destination isn't part of the jump.
-void EndTeleportedJump(int client, PlayerData pd, PlayerData failstatPD)
+// A teleport's destination and the air past the limit aren't part of the jump, so it ends at origin.
+void EndJumpInAir(int client, PlayerData pd, PlayerData failstatPD, const float origin[3], const char[] reason)
 {
-	if (pd.jumpGotFailstats)
+	if (pd.trackingJump && HasAirTick(client, pd) && IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
 	{
-		OnPlayerFailstat(client, failstatPD);
+		pd.landPos = origin;
+		// TrackJump already counted the move that reached the origin in the Airpath.
+		pd.lastPosition = origin;
+		pd.jumpDistance = GCGetVectorDistance2D(pd.jumpPos, pd.landPos);
+		if (!IsLadderJump(pd.jumpType))
+		{
+			pd.jumpDistance += 32.0;
+		}
+		SetJumpReason(pd, reason);
+		FinishTrackingJump(client, pd);
+		// Ending in the air leaves no landing to measure a block to, only the takeoff Edge.
+		CalcBlock(client, pd, .landed = false);
+		if (pd.jumpGotFailstats && CalcFailstat(client, failstatPD))
+		{
+			KeepMissedBlock(pd, failstatPD);
+		}
+		PrintStats(client, pd);
 	}
 	ResetJump(pd);
 }
@@ -863,22 +1052,95 @@ void SwapTeleported(PlayerData pd)
 	pd.teleportVelocity = swap;
 }
 
-void OnPlayerFailstat(int client, PlayerData pd)
+void CheckJumpValid(int client, PlayerData pd)
 {
-	if (!pd.jumpGotFailstats || !IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
+	if (!pd.jumpReason[0] && !(pd.buttons & IN_LEFT) != !(pd.buttons & IN_RIGHT))
 	{
-		ResetJump(pd);
-		return;
+		SetJumpReason(pd, "Turnbinds");
 	}
-	
-	pd.failedJump = true;
-	
-	// undo half the gravity
-	float gravity = g_gravity.FloatValue * pd.gravity;
-	float frametime = GetTickInterval();
+	if (pd.gravity != 1.0)
+	{
+		SetJumpReason(pd, "Player gravity scale changed");
+	}
+	if (pd.lastPushTick == pd.tickCount)
+	{
+		SetJumpReason(pd, "Boosted");
+	}
+	bool possibleEdgebug = !pd.jumpReason[0] && pd.tickMoveCalled && pd.tickMoveVelocityPre[2] < 0.0
+		&& pd.tickMoveVelocity[2] > pd.tickMoveVelocityPre[2] && pd.tickMoveVelocity[2] > -JS_EPSILON;
+	if (pd.tickSideTouched)
+	{
+		SetJumpReason(pd, "Touched a wall or slope");
+	}
+	if (pd.tickTouched && !(pd.flags & FL_ONGROUND) && pd.tickMoveVelocityPre[2] > 0.0)
+	{
+		pd.hitHeadWhileRising = true;
+	}
+	// No touch on a tick that ends on the ground counts, as GOKZ voids a jump for touches only off the ground.
+	if (!pd.jumpReason[0] && pd.tickTouched && !(pd.flags & FL_ONGROUND))
+	{
+		pd.jumpTouchTicks++;
+		if (pd.jumpTouchTicks * GetTickInterval() > JS_TOUCH_GRACE_PERIOD)
+		{
+			SetJumpReason(pd, "Touched a ceiling");
+		}
+	}
+	float speed = GCGetVectorLength2D(pd.velocity);
+	float actualSpeed = GCGetVectorDistance2D(pd.position, pd.lastPosition) / GetTickInterval();
+	if (FloatAbs(speed - actualSpeed) > JS_SPEED_MODIFICATION_TOLERANCE && pd.jumpAirtime != 0)
+	{
+		// After a slowdown, the next tick is compared with the speed actually moved, as GOKZ does.
+		if (actualSpeed <= pd.jumpTickSpeed)
+		{
+			speed = actualSpeed;
+		}
+		else if (FloatAbs(actualSpeed) > EPSILON)
+		{
+			SetJumpReason(pd, "Invalid gains");
+		}
+	}
+	pd.jumpTickSpeed = speed;
+	if (possibleEdgebug && !(pd.flags & FL_ONGROUND))
+	{
+		SetJumpReason(pd, "Edgebugged");
+	}
+	if (!pd.jumpReason[0] && GetEntProp(client, Prop_Data, "m_nWaterLevel") > 0)
+	{
+		SetJumpReason(pd, "Touched water");
+	}
+	// Falling only slows a jump's rise, so speed upward from anything else is a boost, as GOKZ rules.
+	if (pd.jumpAirtime != 0 && !(pd.flags & FL_ONGROUND) && pd.velocity[2] > pd.lastVelocity[2])
+	{
+		SetJumpReason(pd, "Boosted");
+	}
+}
+
+// The first reason found is the one reported, except that a teleport replaces it.
+void SetJumpReason(PlayerData pd, const char[] reason)
+{
+	if (!pd.jumpReason[0])
+	{
+		strcopy(pd.jumpReason, sizeof(pd.jumpReason), reason);
+	}
+}
+
+// Returns whether it found a block where the jump crossed takeoff height, which the jump then missed.
+bool CalcFailstat(int client, PlayerData pd)
+{
+	// The crossing tick's move ran straight at its starting velocity until anything it hit clipped it.
 	float fixedVelocity[3];
-	fixedVelocity = pd.velocity;
-	fixedVelocity[2] += gravity * 0.5 * frametime;
+	if (pd.tickCall.called)
+	{
+		fixedVelocity = pd.tickMoveVelocityPre;
+	}
+	else
+	{
+		// undo half the gravity
+		float gravity = g_gravity.FloatValue * pd.gravity;
+		float frametime = GetTickInterval();
+		fixedVelocity = pd.velocity;
+		fixedVelocity[2] += gravity * 0.5 * frametime;
+	}
 	
 	// fix incorrect distance when ducking / unducking at the right time
 	float lastPosition[3];
@@ -896,24 +1158,37 @@ void OnPlayerFailstat(int client, PlayerData pd)
 	
 	GetRealLandingOrigin(pd.jumpPos[2], lastPosition, fixedVelocity, pd.landPos);
 	pd.jumpDistance = GCGetVectorDistance2D(pd.jumpPos, pd.landPos);
-	if (pd.jumpType != JUMPTYPE_LAJ)
+	if (!IsLadderJump(pd.jumpType))
 	{
 		pd.jumpDistance += 32.0;
 	}
-	
-	FinishTrackingJump(client, pd);
-	PrintStats(client, pd);
-	ResetJump(pd);
+	CalcBlock(client, pd, true);
+	return HasBlock(pd);
+}
+
+// The first line stays at takeoff height, everything else runs to where the jump ended.
+void KeepMissedBlock(PlayerData pd, PlayerData failstatPD)
+{
+	pd.failedJump = true;
+	pd.jumpDistance = failstatPD.jumpDistance;
+	pd.jumpBlockDist = failstatPD.jumpBlockDist;
+	pd.jumpEdge = failstatPD.jumpEdge;
+	pd.jumpLandEdge = failstatPD.jumpLandEdge;
 }
 
 void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 {
 	pd.lastJumpType = pd.jumpType;
+	pd.hitHeadWhileRising = false;
 	ResetJump(pd);
 	pd.jumpType = jumpType;
-	if (g_jumpTypePrintable[jumpType])
+	if (g_jumpTypePrintable[jumpType] && pd.tickCount - pd.lastNoclipTick > NOCLIP_RESET_TICKS)
 	{
 		pd.trackingJump = true;
+	}
+	if (pd.tickCount - pd.lastPushTick <= JS_MAX_PUSH_TICKS)
+	{
+		SetJumpReason(pd, "Boosted");
 	}
 	
 	pd.prespeedFog = pd.framesOnGround;
@@ -926,16 +1201,16 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 	pd.jumpDir = JUMPDIR_FORWARDS;
 	// NOTE: Ladderjump pres can be super wild and can generate random
 	// jump directions, so default to forward for ladderjumps.
-	if (speed > 50.0 && pd.jumpType != JUMPTYPE_LAJ)
+	if (speed > 50.0 && !IsLadderJump(pd.jumpType))
 	{
 		float velDir = RadToDeg(ArcTangent2(pd.velocity[1], pd.velocity[0]));
 		float dir = GCNormaliseYaw(pd.angles[1] - velDir);
 		
-		if (GCIsFloatInRange(dir, 45.0, 135.0))
+		if (GCIsFloatInRange(dir, 67.5, 135.0))
 		{
 			pd.jumpDir = JUMPDIR_RIGHT;
 		}
-		if (GCIsFloatInRange(dir, -135.0, -45.0))
+		if (GCIsFloatInRange(dir, -135.0, -67.5))
 		{
 			pd.jumpDir = JUMPDIR_LEFT;
 		}
@@ -947,7 +1222,7 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 	
 	BuildRunup(client, pd);
 
-	if (jumpType != JUMPTYPE_LAJ)
+	if (!IsLadderJump(jumpType))
 	{
 		pd.jumpAngles = pd.angles;
 		// The jump's own move replaces this when it reaches the air step.
@@ -996,6 +1271,26 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 			TR_GetEndPosition(result);
 			pd.jumpGroundZ = result[2];
 		}
+		if (jumpType == JUMPTYPE_LAG)
+		{
+			pd.lagFloorZ = GetGroundZ(client, pd.floorPos);
+			pd.jumpGrab = pd.ladderGrabTick - pd.lastJumpTick;
+		}
+	}
+	pd.takeoffZ = pd.jumpPos[2];
+
+	if (IsLadderJump(jumpType) || jumpType == JUMPTYPE_LAH)
+	{
+		// A ladder leaning over the player still allows a ladderhop.
+		float tilt = IsLadderJump(jumpType) ? FloatAbs(pd.ladderNormal[2]) : pd.ladderNormal[2];
+		if (tilt > EPSILON)
+		{
+			SetJumpReason(pd, "Non-vertical ladder");
+		}
+		if (jumpType == JUMPTYPE_LAH && pd.position[2] - pd.jumpGroundZ > JS_EPSILON * 2.0)
+		{
+			SetJumpReason(pd, "Non-ground hop");
+		}
 	}
 }
 
@@ -1016,16 +1311,51 @@ void SetTakeoff(int client, PlayerData pd, const float origin[3], const float ve
 	pd.jumpPos = origin;
 	pd.jumpPos[2] = GetGroundZ(client, origin);
 	pd.jumpGroundZ = pd.jumpPos[2];
+	pd.takeoffZ = pd.jumpPos[2];
 	pd.jumpPrespeed = GCGetVectorLength2D(velocity);
 }
 
-void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
+// A jump that never moved through the air, such as stepping off a ladder onto the ground, is no jump.
+bool HasAirTick(int client, PlayerData pd)
 {
+	int total = pd.runupTicks + pd.jumpAirtime;
+	for (int i = pd.runupTicks; i < total; i++)
+	{
+		TickRecord tick;
+		g_jumpTicks[client].GetArray(i, tick);
+		if (tick.call.called)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD, bool jumpbug = false)
+{
+	// A crouchbug's unduck grounds the player before the move, so the tick runs no air move.
+	if (!jumpbug && !pd.tickCall.called && (pd.lastFlags & FL_DUCKING) && !(pd.flags & FL_DUCKING))
+	{
+		pd.crouchbugTick = pd.tickCount;
+	}
 	pd.landedDucked = !!(pd.flags & FL_DUCKING);
+	float position[3];
+	position = pd.position;
+	if (jumpbug)
+	{
+		// The jump fires before the tick's move, after the unduck has lowered the origin 9 to the ground.
+		pd.landedByJumpbug = true;
+		pd.lastPosition = pd.position;
+		if (pd.flags & FL_DUCKING)
+		{
+			position[2] -= 9.0;
+		}
+	}
 	
 	if (!pd.trackingJump
 		|| pd.jumpType == JUMPTYPE_NONE
-		|| !g_jumpTypePrintable[pd.jumpType])
+		|| !g_jumpTypePrintable[pd.jumpType]
+		|| !HasAirTick(client, pd))
 	{
 		ResetJump(pd);
 		return;
@@ -1037,35 +1367,23 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 		ResetJump(pd);
 		return;
 	}
-
-	if (pd.jumpType != JUMPTYPE_LAJ)
-	{
-		float roughOffset = pd.position[2] - pd.jumpPos[2];
-		if (0.0 < roughOffset > 2.0)
-		{
-			ResetJump(pd);
-			return;
-		}
-	}
 	
+	pd.landGroundZ = position[2];
+	float landGround[3];
+	if (GCTraceGround(client, position, landGround))
 	{
-		float landGround[3];
-		GCTraceGround(client, pd.position, landGround);
 		pd.landGroundZ = landGround[2];
 	}
 	
-	float offsetTolerance = 0.0001;
-	if (!GCIsRoughlyEqual(pd.jumpGroundZ, pd.landGroundZ, offsetTolerance) && pd.jumpGotFailstats)
-	{
-		OnPlayerFailstat(client, failstatPD);
-		return;
-	}
+	// Lower by more than GOKZ's offset tolerance, from the ground heights alone.
+	pd.jumpLower = pd.jumpGroundZ - pd.landGroundZ > 0.03125;
+	pd.jumpHigher = pd.landGroundZ - pd.jumpGroundZ > 0.03125;
+	bool missedBlock = pd.jumpLower && pd.jumpGotFailstats && CalcFailstat(client, failstatPD);
 	
 	// A LAJ has to land level with the ladder top it left from, as in GOKZ.
 	if (pd.jumpType == JUMPTYPE_LAJ && !pd.ladderTopInside && FloatAbs(pd.jumpGroundZ - pd.landGroundZ) > 0.03125)
 	{
-		ResetJump(pd);
-		return;
+		SetJumpReason(pd, "Offset landing");
 	}
 
 	float landOrigin[3];
@@ -1095,7 +1413,13 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 	}
 	else
 	{
-		if (pd.tickCall.called)
+		if (jumpbug)
+		{
+			// A jumpbug's unduck grounded the player before this tick's move.
+			fixedVelocity = pd.velocity;
+			airOrigin = position;
+		}
+		else if (pd.tickCall.called)
 		{
 			// The move ended above the floor, with the second half of its gravity still to come.
 			fixedVelocity = pd.tickMoveVelocity;
@@ -1104,7 +1428,7 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 		}
 		else
 		{
-			// An unduck grounded the player before the move.
+			// A crouchbug's unduck grounded the player before the move.
 			fixedVelocity = pd.lastVelocity;
 			airOrigin = lastPosition;
 		}
@@ -1113,22 +1437,18 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 	pd.landPos = landOrigin;
 	
 	pd.jumpDistance = (GCGetVectorDistance2D(pd.jumpPos, pd.landPos));
-	if (pd.jumpType != JUMPTYPE_LAJ)
+	if (!IsLadderJump(pd.jumpType))
 	{
 		pd.jumpDistance += 32.0;
 	}
 	
-	if (GCIsFloatInRange(pd.jumpDistance,
-		g_jumpRange[pd.jumpType][0].FloatValue,
-		g_jumpRange[pd.jumpType][1].FloatValue))
+	FinishTrackingJump(client, pd);
+	CalcBlock(client, pd);
+	if (missedBlock)
 	{
-		FinishTrackingJump(client, pd);
-		PrintStats(client, pd);
+		KeepMissedBlock(pd, failstatPD);
 	}
-	else
-	{
-		DEBUG_CHAT(client, "bad jump distance %f", pd.jumpDistance);
-	}
+	PrintStats(client, pd);
 	ResetJump(pd);
 }
 
@@ -1432,21 +1752,38 @@ void FinishTrackingJump(int client, PlayerData pd)
 		float delta[3];
 		SubtractVectors(pd.landPos, pd.lastPosition, delta);
 		pd.jumpAirpath += GCGetVectorLength2D(delta);
-		if (pd.jumpType != JUMPTYPE_LAJ)
-		{
-			pd.jumpAirpath = (pd.jumpAirpath / (pd.jumpDistance - 32.0));
-		}
-		else
-		{
-			pd.jumpAirpath = (pd.jumpAirpath / (pd.jumpDistance));
-		}
+		float distance = IsLadderJump(pd.jumpType) ? pd.jumpDistance : pd.jumpDistance - 32.0;
+		pd.jumpAirpath = distance > 0.0 ? pd.jumpAirpath / distance : 0.0;
 	}
-	
+
+	// jumpoff angle!
+	{
+		float airpathDir[3];
+		SubtractVectors(pd.landPos, pd.jumpPos, airpathDir);
+		NormalizeVector(airpathDir, airpathDir);
+
+		float airpathAngles[3];
+		GetVectorAngles(airpathDir, airpathAngles);
+		float airpathYaw = GCNormaliseYaw(airpathAngles[1]);
+
+		pd.jumpJumpoffAngle = GCNormaliseYaw(airpathYaw - pd.jumpAngles[1]);
+	}
+}
+
+void ClearBlock(PlayerData pd)
+{
 	pd.jumpBlockDist = -1.0;
 	pd.jumpLandEdge = -9999.9;
 	pd.jumpEdge = -1.0;
+}
+
+void CalcBlock(int client, PlayerData pd, bool checkOffset = false, bool landed = true)
+{
+	ClearBlock(pd);
+	// A lower or air ending has no block level with the takeoff, but still measures its Edge there.
+	bool level = landed && !pd.jumpLower;
 	// Calculate block distance and jumpoff edge
-	if (pd.jumpType != JUMPTYPE_LAJ)
+	if (!IsLadderJump(pd.jumpType))
 	{
 		int blockAxis = FloatAbs(pd.landPos[1] - pd.jumpPos[1]) > FloatAbs(pd.landPos[0] - pd.jumpPos[0]);
 		int blockDir = FloatSign(pd.jumpPos[blockAxis] - pd.landPos[blockAxis]);
@@ -1455,6 +1792,10 @@ void FinishTrackingJump(int client, PlayerData pd)
 		float landOrigin[3];
 		jumpOrigin = pd.jumpPos;
 		landOrigin = pd.landPos;
+		if (!level)
+		{
+			landOrigin[2] = pd.jumpPos[2];
+		}
 		// move origins 2 units down, so we can touch the side of the lj blocks
 		jumpOrigin[2] -= 2.0;
 		landOrigin[2] -= 2.0;
@@ -1474,7 +1815,7 @@ void FinishTrackingJump(int client, PlayerData pd)
 		
 		bool block;
 		float landEdge[3];
-		block = GCTraceBlock(tempPos, landOrigin, landEdge);
+		block = level && GCTraceBlock(tempPos, landOrigin, landEdge);
 		
 		if (edge && block && AreBlockFacesParallel(pd, jumpEdge, landEdge, blockAxis, blockDir))
 		{
@@ -1539,7 +1880,7 @@ void FinishTrackingJump(int client, PlayerData pd)
 			tempPos[blockAxis] += (landOrigin[blockAxis] - jumpOrigin[blockAxis]) / 2.0;
 			
 			float landEdge[3];
-			bool land = GCTraceBlock(tempPos, landOrigin, landEdge);
+			bool land = level && GCTraceBlock(tempPos, landOrigin, landEdge);
 			if (land)
 			{
 				float faceStart[3];
@@ -1550,7 +1891,7 @@ void FinishTrackingJump(int client, PlayerData pd)
 				faceEnd[blockAxis] -= blockDir * 16.1;
 				land = IsFaceAligned(faceStart, faceEnd, blockAxis);
 			}
-			if (land && pd.failedJump)
+			if (land && checkOffset)
 			{
 				// A failstat's block has to be level with the ladder top, as in GOKZ.
 				float rayStart[3];
@@ -1583,19 +1924,6 @@ void FinishTrackingJump(int client, PlayerData pd)
 			
 			pd.jumpEdge = FloatAbs(jumpOrigin[blockAxis] - jumpEdge[blockAxis]);
 		}
-	}
-	
-	// jumpoff angle!
-	{
-		float airpathDir[3];
-		SubtractVectors(pd.landPos, pd.jumpPos, airpathDir);
-		NormalizeVector(airpathDir, airpathDir);
-		
-		float airpathAngles[3];
-		GetVectorAngles(airpathDir, airpathAngles);
-		float airpathYaw = GCNormaliseYaw(airpathAngles[1]);
-		
-		pd.jumpJumpoffAngle = GCNormaliseYaw(airpathYaw - pd.jumpAngles[1]);
 	}
 }
 

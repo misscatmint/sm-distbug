@@ -71,6 +71,7 @@ public MRESReturn Hook_AcceptInput(int client, DHookReturn ret, DHookParam param
 // The jump ends with the last tick before the teleport, and its PostThink tracks it.
 static void OnPlayerTeleported(int client)
 {
+	g_pd[client].lastTeleportTick = g_pd[client].tickCount;
 	if (!g_pd[client].trackingJump || g_pd[client].teleportedBeforeMove || g_pd[client].teleportedAfterMove)
 	{
 		return;
