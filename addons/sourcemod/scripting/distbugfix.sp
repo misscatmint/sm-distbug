@@ -385,6 +385,11 @@ public void PlayerPostThink(int client)
 	g_pd[client].stamina = GCGetClientStamina(client);
 	g_pd[client].lastStamina = g_pd[client].stamina;
 	g_pd[client].gravity = GetEntityGravity(client);
+	// The engine's ladder code leaves entity gravity at 0, which means 1.
+	if (g_pd[client].gravity == 0.0)
+	{
+		g_pd[client].gravity = 1.0;
+	}
 	
 	// LJ stuff
 	if (IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
