@@ -382,8 +382,8 @@ public void PlayerPostThink(int client)
 	
 	g_pd[client].lastMovetype = g_pd[client].movetype;
 	g_pd[client].movetype = GetEntityMoveType(client);
-	g_pd[client].stamina = GCGetClientStamina(client);
 	g_pd[client].lastStamina = g_pd[client].stamina;
+	g_pd[client].stamina = GCGetClientStamina(client);
 	g_pd[client].gravity = GetEntityGravity(client);
 	// The engine's ladder code leaves entity gravity at 0, which means 1.
 	if (g_pd[client].gravity == 0.0)
