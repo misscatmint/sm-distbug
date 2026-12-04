@@ -968,16 +968,15 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 		traceEnd = traceOrigin;
 		traceEnd[2] = pd.jumpPos[2] - 400.0 * GetTickInterval();
 		
-		float mins[3];
-		GetClientMins(client, mins);
-		
-		float maxs[3];
-		GetClientMaxs(client, maxs);
+		// Always the standing hull, as GOKZ, so a duck on the ladder doesn't change the height.
+		float mins[3] = {-16.0, -16.0, 0.0};
+		float maxs[3] = {16.0, 16.0, 72.0};
 		
 		TR_TraceHullFilter(traceOrigin, traceEnd, mins, maxs, CONTENTS_LADDER, GCTraceEntityFilterPlayer);
 		
+		pd.ladderTopInside = TR_StartSolid();
 		pd.jumpGroundZ = pd.jumpPos[2];
-		if (TR_DidHit())
+		if (TR_DidHit() && !pd.ladderTopInside)
 		{
 			float result[3];
 			TR_GetEndPosition(result);
@@ -1028,6 +1027,13 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 		return;
 	}
 	
+	// A LAJ has to land level with the ladder top it left from, as in GOKZ.
+	if (pd.jumpType == JUMPTYPE_LAJ && !pd.ladderTopInside && FloatAbs(pd.jumpGroundZ - pd.landGroundZ) > 0.03125)
+	{
+		ResetJump(pd);
+		return;
+	}
+
 	float landOrigin[3];
 	float gravity = g_gravity.FloatValue * pd.gravity;
 	float frametime = GetTickInterval();
@@ -1243,6 +1249,29 @@ void FinishTrackingJump(int client, PlayerData pd)
 			
 			float landEdge[3];
 			bool land = GCTraceBlock(tempPos, landOrigin, landEdge);
+			if (land && pd.failedJump)
+			{
+				// A failstat's block has to be level with the ladder top, as in GOKZ.
+				float rayStart[3];
+				rayStart = landEdge;
+				rayStart[blockAxis] -= blockDir * 17.0;
+				float rayEnd[3];
+				rayEnd = rayStart;
+				rayStart[2] = pd.jumpGroundZ + 1.0;
+				rayEnd[2] = pd.jumpGroundZ - 1.0;
+				TR_TraceRayFilter(rayStart, rayEnd, MASK_PLAYERSOLID, RayType_EndPoint, GCTraceEntityFilterPlayer);
+
+				land = false;
+				if (TR_DidHit())
+				{
+					float normal[3];
+					TR_GetPlaneNormal(INVALID_HANDLE, normal);
+					float blockTop[3];
+					TR_GetEndPosition(blockTop);
+					land = FloatAbs(normal[2] - 1.0) <= 0.000001
+						&& FloatAbs(blockTop[2] - 0.03125 - pd.jumpGroundZ) <= 0.03125;
+				}
+			}
 			DEBUG_CHAT(1, "tracing from %f %f %f to %f %f %f", tempPos[0], tempPos[1], tempPos[2], landOrigin[0], landOrigin[1], landOrigin[2]);
 			
 			if (land)

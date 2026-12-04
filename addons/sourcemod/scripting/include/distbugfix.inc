@@ -106,6 +106,7 @@ enum struct PlayerData
 	float prespeedStamina;
 	
 	float jumpGroundZ;
+	bool ladderTopInside; // the LAJ's ladder-top trace started inside the ladder, so it found no top
 	float jumpPos[3];
 	float jumpAngles[3];
 	float landGroundZ;
