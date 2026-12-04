@@ -761,14 +761,15 @@ void SetGraphColumn(int column, char[] forwardRow, char[] keysLeft, char[] keysR
 	mouseRight[column] = mouseRightChar;
 }
 
+// Labels go at each row's right end, since the panel's font is proportional.
 void ShowHudGraph(int client, PlayerData pd)
 {
-	char hudStrafeLeft[4096] = "<font color='#FFFFFF'>L: ";
-	int hslIndex = strlen(hudStrafeLeft);
-	char hudStrafeRight[4096] = "<font color='#FFFFFF'>R: ";
-	int hsrIndex = strlen(hudStrafeRight);
-	char hudMouse[4096] = "<font color='#FFFFFF'>M: ";
-	int hmIndex = strlen(hudMouse);
+	char hudStrafeLeft[4096];
+	int hslIndex;
+	char hudStrafeRight[4096];
+	int hsrIndex;
+	char hudMouse[4096];
+	int hmIndex;
 
 	char mouseColours[][] = {
 		"<font color='#FFBF00'>|",
@@ -837,9 +838,9 @@ void ShowHudGraph(int client, PlayerData pd)
 		hsrIndex += strcopy(hudStrafeRight[hsrIndex], sizeof(hudStrafeRight) - hsrIndex, "<font color='#FFFFFF'>...");
 		hmIndex += strcopy(hudMouse[hmIndex], sizeof(hudMouse) - hmIndex, "<font color='#FFFFFF'>...");
 	}
-	hudStrafeLeft[hslIndex] = '\0';
-	hudStrafeRight[hsrIndex] = '\0';
-	hudMouse[hmIndex] = '\0';
+	strcopy(hudStrafeLeft[hslIndex], sizeof(hudStrafeLeft) - hslIndex, "<font color='#FFFFFF'> L");
+	strcopy(hudStrafeRight[hsrIndex], sizeof(hudStrafeRight) - hsrIndex, "<font color='#FFFFFF'> R");
+	strcopy(hudMouse[hmIndex], sizeof(hudMouse) - hmIndex, "<font color='#FFFFFF'> M");
 
 	// worst case scenario is roughly 11000 characters :D
 	char strafeGraph[11000];
