@@ -100,6 +100,7 @@ PlayerData g_failstatPD[MAXPLAYERS + 1];
 TickRecord g_tickRing[MAXPLAYERS + 1][MAX_RUNUP_TICKS];
 ArrayList g_jumpTicks[MAXPLAYERS + 1]; // TickRecords
 ArrayList g_strafes[MAXPLAYERS + 1]; // Strafes
+char g_speedMarks[MAXPLAYERS + 1][MAX_TICKS + 1]; // one past the graph, which a cut graph's last column shows
 int g_beamSprite;
 
 ConVar g_gravity;
@@ -353,10 +354,13 @@ public Action CommandHelp(int client, int args)
 		"       In the air:\n" ...\
 		"       $  both keys, not moving\n" ...\
 		"       #  both keys, still moving in this direction\n" ...\
-		"       H  no keys, still moving in this direction\n" ...\
-		"\n" ...\
-		"Mouse movement:\n" ...\
-		"L: R:  █  turning in this direction");
+		"       H  no keys, still moving in this direction");
+	PrintToConsole(client, "%s", "\nMouse movement/speed:\n" ...\
+		"L: R:  █  turning in this direction\n" ...\
+		"S:     =  on target           -  too slow\n" ...\
+		"       +  too fast            *  a wall changed your speed\n" ...\
+		"       .  nothing to judge\n" ...\
+		"       On the ground or a ladder, = means turning at least half as fast as takeoff needs");
 	PrintToConsole(client, "%s", "\nColumns:\n" ...\
 		"Sync       % of the strafe's ticks where your speed went up\n" ...\
 		"Gain (+N)  speed gained, and in brackets from pushes and triggers\n" ...\
@@ -391,6 +395,12 @@ public Action CommandHelp(int client, int args)
 		"Crouched       seconds ducked right before landing / in the whole jump\n" ...\
 		"Jumpoff Angle  degrees between where you looked at takeoff and where you went\n" ...\
 		"Stamina        jump fatigue when you jumped: your upward speed was that % lower (VNL)");
+	PrintToConsole(client, "%s", "\nBeams (sm_distbugbeam, sm_distbugveerbeam), shown for 5 seconds:\n" ...\
+		"Jump beam  your path, drawn at takeoff height, one piece per tick:\n" ...\
+		"           amber same speed, green gained, magenta lost,\n" ...\
+		"           blue ducking\n" ...\
+		"Veer beam  white from takeoff to landing, magenta and green split it\n" ...\
+		"           along the map's grid. The shorter one is your Deviation");
 	return Plugin_Handled;
 }
 
@@ -525,10 +535,13 @@ void RecordTick(PlayerData pd)
 	pd.tick.speed = GCGetVectorLength2D(pd.velocity);
 	pd.tick.extGain = 0.0;
 	pd.tick.collisionGain = 0.0;
+	pd.tick.moved = false;
 	if (pd.tickCall.called)
 	{
 		pd.tick.extGain = GCGetVectorLength2D(pd.tickCall.velocityPre) - GCGetVectorLength2D(pd.lastVelocity);
 		pd.tick.collisionGain = pd.tick.speed - GCGetVectorLength2D(pd.tickCall.velocityPost);
+		pd.tick.moved = pd.tickCall.velocityPost[0] != pd.velocity[0]
+			|| pd.tickCall.velocityPost[1] != pd.velocity[1];
 	}
 	pd.tick.ducked = !!(pd.flags & FL_DUCKING);
 	pd.tick.ladder = pd.movetype == MOVETYPE_LADDER;
@@ -1238,25 +1251,11 @@ void CalcAngleRatioStats(int client, PlayerData pd, Strafe strafe, int start, in
 			continue;
 		}
 
-		float velocityYaw = RadToDeg(ArcTangent2(call.velocityPre[1], call.velocityPre[0]));
-		// A call with no keys has no wish direction, so the view yaw stands in.
-		float wishYaw = call.wishspeed != 0.0 ? RadToDeg(ArcTangent2(call.wishdir[1], call.wishdir[0])) : call.currentYaw;
-		float angle = GCNormaliseYaw(wishYaw - velocityYaw);
+		float angle = GetWishAngle(call, strafe.turn);
 		float minYaw = GCNormaliseYaw(call.CalcMinYaw());
 		float idealYaw = GCNormaliseYaw(call.CalcIdealYaw());
 		float maxYaw = GCNormaliseYaw(call.CalcMaxYaw());
-
-		// The ideal angle is for left turns. Not turning, take the side closer to it.
-		if (strafe.turn == -1 || (strafe.turn == 0
-			&& FloatAbs(GCNormaliseYaw(angle - idealYaw)) > FloatAbs(GCNormaliseYaw(-angle - idealYaw))))
-		{
-			angle = -angle;
-		}
 		float post = GCGetVectorLength2D(call.velocityPost);
-		if (angle < 0.0 && post > pre)
-		{
-			angle = -angle;
-		}
 		if (angle > maxYaw + 20.0 || angle < minYaw - 20.0)
 		{
 			continue;
@@ -1290,6 +1289,96 @@ void CalcAngleRatioStats(int client, PlayerData pd, Strafe strafe, int start, in
 		strafe.angRatioMax = ratios.Get(count - 1);
 	}
 	delete ratios;
+}
+
+// Flipped into the frame where the ideal angle is positive.
+float GetWishAngle(AACall call, int turn)
+{
+	float velocityYaw = RadToDeg(ArcTangent2(call.velocityPre[1], call.velocityPre[0]));
+	// A call with no keys has no wish direction, so the view yaw stands in.
+	float wishYaw = call.wishspeed != 0.0 ? RadToDeg(ArcTangent2(call.wishdir[1], call.wishdir[0])) : call.currentYaw;
+	float angle = GCNormaliseYaw(wishYaw - velocityYaw);
+	float idealYaw = GCNormaliseYaw(call.CalcIdealYaw());
+	if (turn == -1 || (turn == 0
+		&& FloatAbs(GCNormaliseYaw(angle - idealYaw)) > FloatAbs(GCNormaliseYaw(-angle - idealYaw))))
+	{
+		angle = -angle;
+	}
+	if (angle < 0.0 && GCGetVectorLength2D(call.velocityPost) > GCGetVectorLength2D(call.velocityPre))
+	{
+		angle = -angle;
+	}
+	return angle;
+}
+
+void CalcSpeedMarks(int client, PlayerData pd)
+{
+	int total = pd.runupTicks + GCIntMin(pd.jumpAirtime, MAX_JUMP_FRAMES + 1);
+	int firstTurn;
+	float groundNeed;
+	if (pd.strafeCount)
+	{
+		Strafe first;
+		g_strafes[client].GetArray(0, first);
+		firstTurn = first.turn;
+		TickRecord takeoff;
+		g_jumpTicks[client].GetArray(pd.runupTicks, takeoff);
+		groundNeed = takeoff.call.CalcIdealTurn() / 2.0;
+	}
+	int turn;
+	for (int i = 0; i < total; i++)
+	{
+		TickRecord tick;
+		g_jumpTicks[client].GetArray(i, tick);
+		if (!tick.call.called)
+		{
+			turn = 0;
+			bool onTarget = firstTurn != 0
+				&& FloatSign(tick.yawDiff) == firstTurn && FloatAbs(tick.yawDiff) >= groundNeed;
+			g_speedMarks[client][i] = onTarget ? '=' : '.';
+			continue;
+		}
+
+		// A tick's strafe turns the way its fall last turned, or first turns if it hasn't yet.
+		if (tick.yawDiff != 0.0)
+		{
+			turn = FloatSign(tick.yawDiff);
+		}
+		for (int j = i; turn == 0 && j + 1 < total; j++)
+		{
+			TickRecord current;
+			g_jumpTicks[client].GetArray(j, current);
+			TickRecord next;
+			g_jumpTicks[client].GetArray(j + 1, next);
+			if (current.contact || !next.call.called)
+			{
+				break;
+			}
+			turn = FloatSign(next.yawDiff);
+		}
+
+		float gain = GCGetVectorLength2D(tick.call.velocityPost) - GCGetVectorLength2D(tick.call.velocityPre);
+		if (tick.moved)
+		{
+			g_speedMarks[client][i] = '*';
+		}
+		else if (tick.call.wishspeed == 0.0)
+		{
+			g_speedMarks[client][i] = '.';
+		}
+		else if (gain >= 0.7 * tick.call.CalcIdealGain())
+		{
+			g_speedMarks[client][i] = '=';
+		}
+		else
+		{
+			g_speedMarks[client][i] = GetWishAngle(tick.call, turn) < GCNormaliseYaw(tick.call.CalcIdealYaw()) ? '-' : '+';
+		}
+		if (tick.contact)
+		{
+			turn = 0;
+		}
+	}
 }
 
 void CalcRelease(int client, PlayerData pd)
@@ -1326,6 +1415,7 @@ void FinishTrackingJump(int client, PlayerData pd)
 {
 	// finish up stats:
 	CalcStrafeStats(client, pd);
+	CalcSpeedMarks(client, pd);
 	CalcRelease(client, pd);
 
 	// airpath!

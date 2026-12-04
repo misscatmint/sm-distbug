@@ -204,7 +204,8 @@ void PrintStats(int client, PlayerData pd)
 	char keysRight[1024];
 	char mouseLeft[1024];
 	char mouseRight[1024];
-	BuildConsoleGraph(client, pd, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, sizeof(forwardRow));
+	char speedRow[1024];
+	BuildConsoleGraph(client, pd, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, sizeof(forwardRow));
 	// The rows are built a byte per column, and █ takes three, so it replaces | only here.
 	ReplaceString(forwardRow, sizeof(forwardRow), "|", "█");
 	ReplaceString(keysLeft, sizeof(keysLeft), "|", "█");
@@ -217,8 +218,9 @@ void PrintStats(int client, PlayerData pd)
 		ClientAndSpecsPrintConsole(client, "\nStrafe keys:\n%c: %s", GetButtonLetter(pd.forwardButton), forwardRow);
 		ClientAndSpecsPrintConsole(client, "L: %s", keysLeft);
 		ClientAndSpecsPrintConsole(client, "R: %s", keysRight);
-		ClientAndSpecsPrintConsole(client, "Mouse movement:\nL: %s", mouseLeft);
-		ClientAndSpecsPrintConsole(client, "R: %s\n\n", mouseRight);
+		ClientAndSpecsPrintConsole(client, "Mouse movement/speed:\nL: %s", mouseLeft);
+		ClientAndSpecsPrintConsole(client, "R: %s", mouseRight);
+		ClientAndSpecsPrintConsole(client, "S: %s\n\n", speedRow);
 	}
 
 	if (IsSettingEnabled(client, SETTINGS_SHOW_HUD_GRAPH))
@@ -671,9 +673,9 @@ bool IsRightStrafeType(StrafeType type)
 	return type == STRAFETYPE_RIGHT || type == STRAFETYPE_OVERLAP_RIGHT || type == STRAFETYPE_NONE_RIGHT;
 }
 
-// In the air the mouse rows show the next tick's turn, so the last air column has none.
+// In the air the mouse and speed rows show the next tick's, so the last air column has none.
 void BuildConsoleGraph(int client, PlayerData pd, char[] forwardRow, char[] keysLeft, char[] keysRight,
-	char[] mouseLeft, char[] mouseRight, int maxlength)
+	char[] mouseLeft, char[] mouseRight, char[] speedRow, int maxlength)
 {
 	int total = pd.runupTicks + GCIntMin(pd.jumpAirtime, MAX_JUMP_FRAMES);
 	int column;
@@ -689,23 +691,23 @@ void BuildConsoleGraph(int client, PlayerData pd, char[] forwardRow, char[] keys
 		bool grabbed = pd.ladderTicks > 0 && i == pd.runupTicks - pd.ladderTicks;
 		if ((prevKnown && prevAir && prevContact) || grabbed)
 		{
-			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, 'v', 'v', 'v', 'v', 'v');
+			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, 'v', 'v', 'v', 'v', 'v', 'v');
 		}
 		if (air && (i == pd.runupTicks || (prevKnown && (!prevAir || prevContact))))
 		{
 			// \ marks leaving the ground without a jump, and leaving a ladder counts as a jump.
 			char takeoff = tick.jumped || prevLadder ? '^' : '\\';
-			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight,
-				takeoff, takeoff, takeoff, MouseChar(tick.yawDiff > 0.0), MouseChar(tick.yawDiff < 0.0));
+			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow,
+				takeoff, takeoff, takeoff, MouseChar(tick.yawDiff > 0.0), MouseChar(tick.yawDiff < 0.0), g_speedMarks[client][i]);
 		}
 
 		char forwardChar = (tick.buttons & pd.forwardButton) ? '|' : '.';
 		if (!air)
 		{
-			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, forwardChar,
+			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, forwardChar,
 				(tick.buttons & g_jumpDirLeftButton[pd.jumpDir]) ? '|' : '.',
 				(tick.buttons & g_jumpDirRightButton[pd.jumpDir]) ? '|' : '.',
-				MouseChar(tick.yawDiff > 0.0), MouseChar(tick.yawDiff < 0.0));
+				MouseChar(tick.yawDiff > 0.0), MouseChar(tick.yawDiff < 0.0), g_speedMarks[client][i]);
 		}
 		else
 		{
@@ -713,6 +715,7 @@ void BuildConsoleGraph(int client, PlayerData pd, char[] forwardRow, char[] keys
 			StrafeType leftType = IsRightStrafeType(type) ? STRAFETYPE_NONE : type;
 			StrafeType rightType = IsLeftStrafeType(type) ? STRAFETYPE_NONE : type;
 			float nextYawDiff = 0.0;
+			char nextSpeedMark = '.';
 			if (!tick.contact && i + 1 < pd.runupTicks + pd.jumpAirtime)
 			{
 				TickRecord next;
@@ -720,11 +723,12 @@ void BuildConsoleGraph(int client, PlayerData pd, char[] forwardRow, char[] keys
 				if (next.call.called)
 				{
 					nextYawDiff = next.yawDiff;
+					nextSpeedMark = g_speedMarks[client][i + 1];
 				}
 			}
-			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, forwardChar,
+			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, forwardChar,
 				g_szStrafeType[leftType][0], g_szStrafeType[rightType][0],
-				MouseChar(nextYawDiff > 0.0), MouseChar(nextYawDiff < 0.0));
+				MouseChar(nextYawDiff > 0.0), MouseChar(nextYawDiff < 0.0), nextSpeedMark);
 		}
 		prevKnown = true;
 		prevAir = air;
@@ -733,17 +737,18 @@ void BuildConsoleGraph(int client, PlayerData pd, char[] forwardRow, char[] keys
 	}
 	if (pd.jumpAirtime > MAX_JUMP_FRAMES)
 	{
-		SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, '>', '>', '>', '>', '>');
+		SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, '>', '>', '>', '>', '>', '>');
 	}
 	else if (prevKnown && prevAir && prevContact)
 	{
-		SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, 'v', 'v', 'v', 'v', 'v');
+		SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, 'v', 'v', 'v', 'v', 'v', 'v');
 	}
 	forwardRow[column] = '\0';
 	keysLeft[column] = '\0';
 	keysRight[column] = '\0';
 	mouseLeft[column] = '\0';
 	mouseRight[column] = '\0';
+	speedRow[column] = '\0';
 }
 
 char MouseChar(bool turning)
@@ -752,13 +757,14 @@ char MouseChar(bool turning)
 }
 
 void SetGraphColumn(int column, char[] forwardRow, char[] keysLeft, char[] keysRight, char[] mouseLeft, char[] mouseRight,
-	char forwardChar, char leftChar, char rightChar, char mouseLeftChar, char mouseRightChar)
+	char[] speedRow, char forwardChar, char leftChar, char rightChar, char mouseLeftChar, char mouseRightChar, char speedChar)
 {
 	forwardRow[column] = forwardChar;
 	keysLeft[column] = leftChar;
 	keysRight[column] = rightChar;
 	mouseLeft[column] = mouseLeftChar;
 	mouseRight[column] = mouseRightChar;
+	speedRow[column] = speedChar;
 }
 
 // Labels go at each row's right end, since the panel's font is proportional.

@@ -159,6 +159,16 @@ enum struct AACall
 		return SquareRoot(speed * speed + accelspeed * accelspeed
 			+ 2.0 * accelspeed * speed * Cosine(DegToRad(this.CalcIdealYaw()))) - speed;
 	}
+
+	// How far the velocity turns on this call at the ideal angle, so how fast the view must turn
+	// to keep that angle.
+	float CalcIdealTurn()
+	{
+		float speed = GCGetVectorLength2D(this.velocityPre);
+		float accelspeed = GCFloatMin(this.CalcAccelSpeed(), this.airMaxWishspeed);
+		float idealYaw = DegToRad(this.CalcIdealYaw());
+		return RadToDeg(ArcTangent2(accelspeed * Sine(idealYaw), speed + accelspeed * Cosine(idealYaw)));
+	}
 }
 
 // Per-strafe stats, counted in ticks with an air accelerate call.
@@ -195,6 +205,7 @@ enum struct TickRecord
 	float speed; // 2D speed at the end of the tick
 	float extGain; // 2D speed change from the last tick's end to the call: pushes, triggers
 	float collisionGain; // 2D speed change from the call to the tick's end: walls
+	bool moved; // a wall changed the 2D velocity after the call
 	bool ducked;
 	bool contact; // ended on the ground or a ladder
 	bool ladder;
