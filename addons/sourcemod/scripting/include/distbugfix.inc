@@ -6,17 +6,22 @@
 
 #define DISTBUG_CONFIG_NAME "distbugfix"
 
-#define CHAT_PREFIX     "{d}[{l}GC{d}]"
-#define CONSOLE_PREFIX  "[GC]"
-#define CHAT_SPACER     " {d}|{g} "
+#define CHAT_PREFIX     "{l}DB {g}|{d}"
+#define CONSOLE_PREFIX  "DB |"
 #if !defined DISTBUG_VERSION
 #define DISTBUG_VERSION "dev"
 #endif
 
-#define MAX_STRAFES     32
 #define MAX_EDGE        32.0
 #define MAX_JUMP_FRAMES	150 // for frame based arrays
 #define MAX_BHOP_FRAMES	8
+#define RUNUP_TICKS     16
+#define MAX_RUNUP_TICKS 64 // also holds a weirdjump's whole fall
+#define MAX_TICKS       (MAX_RUNUP_TICKS + MAX_JUMP_FRAMES)
+#define MAX_TABLE_STRAFES 48 // GOKZ's strafe array size
+#define RELEASE_HELD    9999 // the forward key was still held at landing
+#define RELEASE_NO_KEY  -9999 // the forward key wasn't held in the RUNUP_TICKS before the reference
+#define JS_EPSILON      0.03125 // speed change too small to count as gain
 
 #define MAX_COOKIE_SIZE 32
 
@@ -74,6 +79,7 @@ enum JumpBeamColour
 };
 
 // One CGameMovement::AirAccelerate call, as the engine ran it.
+// A call without keys takes the move's max speed as its wish speed for the best angle and gain.
 enum struct AACall
 {
 	bool called;
@@ -86,6 +92,113 @@ enum struct AACall
 	float airMaxWishspeed;
 	float maxspeed;
 	float currentYaw;
+
+	float CalcAccelSpeed()
+	{
+		float wishspeed = this.wishspeed == 0.0 ? this.maxspeed : this.wishspeed;
+		return this.accel * wishspeed * this.surfaceFriction * GetTickInterval();
+	}
+
+	float CalcIdealYaw()
+	{
+		float accelspeed = this.CalcAccelSpeed();
+		if (accelspeed <= 0.0)
+		{
+			return 180.0;
+		}
+		float speed = GCGetVectorLength2D(this.velocityPre);
+		if (speed == 0.0)
+		{
+			return 0.0;
+		}
+		float tmp = this.airMaxWishspeed - accelspeed;
+		if (tmp <= 0.0)
+		{
+			return 90.0;
+		}
+		if (tmp < speed)
+		{
+			return RadToDeg(ArcCosine(tmp / speed));
+		}
+		return 0.0;
+	}
+
+	float CalcMinYaw()
+	{
+		float speed = GCGetVectorLength2D(this.velocityPre);
+		if (speed <= this.airMaxWishspeed)
+		{
+			return 0.0;
+		}
+		return RadToDeg(ArcCosine(this.airMaxWishspeed / speed));
+	}
+
+	float CalcMaxYaw()
+	{
+		float accelspeed = this.CalcAccelSpeed();
+		float speed = GCGetVectorLength2D(this.velocityPre);
+		float numer = -this.airMaxWishspeed;
+		float denom = speed;
+		if (accelspeed <= 2.0 * this.airMaxWishspeed)
+		{
+			numer = -accelspeed;
+			denom = 2.0 * speed;
+		}
+		if (denom < FloatAbs(numer))
+		{
+			return this.CalcIdealYaw();
+		}
+		return RadToDeg(ArcCosine(numer / denom));
+	}
+
+	// The most 2D speed this call could have added.
+	float CalcIdealGain()
+	{
+		float speed = GCGetVectorLength2D(this.velocityPre);
+		float accelspeed = GCFloatMin(this.CalcAccelSpeed(), this.airMaxWishspeed);
+		return SquareRoot(speed * speed + accelspeed * accelspeed
+			+ 2.0 * accelspeed * speed * Cosine(DegToRad(this.CalcIdealYaw()))) - speed;
+	}
+}
+
+// Per-strafe stats, counted in ticks with an air accelerate call.
+enum struct Strafe
+{
+	int turn; // 1 left, -1 right, 0 not turning yet
+	int calls;
+	int sync;
+	int badAngles;
+	int overlap;
+	int deadair;
+	float gain;
+	float loss;
+	float extGain;
+	float extLoss;
+	float max;
+	float width;
+	float maxGain;
+	int angRatioCount;
+	float angRatioAvg;
+	float angRatioMed;
+	float angRatioMax;
+}
+
+// What distbug keeps of one tick, for the stats and the graphs.
+enum struct TickRecord
+{
+	int tickCount;
+	AACall call; // called on every tick that moved in the air
+	int buttons;
+	float forwardmove;
+	float sidemove;
+	float yawDiff;
+	float speed; // 2D speed at the end of the tick
+	float extGain; // 2D speed change from the last tick's end to the call: pushes, triggers
+	float collisionGain; // 2D speed change from the call to the tick's end: walls
+	bool ducked;
+	bool contact; // ended on the ground or a ladder
+	bool ladder;
+	bool jumped; // in the air since a jump
 }
 
 enum struct PlayerData
@@ -100,11 +213,8 @@ enum struct PlayerData
 	MoveType movetype;
 	MoveType lastMovetype;
 	float stamina;
-	float lastStamina;
 	float forwardmove;
-	float lastForwardmove;
 	float sidemove;
-	float lastSidemove;
 	float gravity;
 	float angles[3];
 	float lastAngles[3];
@@ -116,6 +226,8 @@ enum struct PlayerData
 	float ladderNormal[3];
 	bool lastGroundPosWalkedOff;
 	bool landedDucked;
+	bool airFromJump;
+	int ladderGrabTick; // the tick the player last grabbed a ladder
 	
 	int prespeedFog;
 	float prespeedStamina;
@@ -127,8 +239,6 @@ enum struct PlayerData
 	float landGroundZ;
 	float landPos[3];
 	
-	int fwdReleaseFrame;
-	int jumpFrame;
 	bool trackingJump;
 	bool takeoffPending; // jumped this tick, and the move hasn't reached the air yet
 	bool failedJump;
@@ -138,39 +248,26 @@ enum struct PlayerData
 	JumpType jumpType;
 	JumpType lastJumpType;
 	JumpDir jumpDir;
+	int forwardButton;
 	float jumpDistance;
 	float jumpPrespeed;
 	float jumpMaxspeed;
-	float jumpVeer;
 	float jumpAirpath;
-	float jumpSync;
 	float jumpEdge;
 	float jumpLandEdge;
 	float jumpBlockDist;
 	float jumpHeight;
 	float jumpJumpoffAngle;
 	int jumpAirtime;
-	int jumpFwdRelease;
-	int jumpOverlap;
-	int jumpDeadair;
+	int jumpRelease;
+	int releaseRef; // index in ticks of the tick Release counts from
+	int releaseEarly; // ticks the forward key was up before releaseRef, or RELEASE_NO_KEY
+	int jumpDuck;
+	int jumpDuckEnd;
 	
-	// strafes!
-	int strafeCount;
-	float strafeSync[MAX_STRAFES];
-	float strafeGain[MAX_STRAFES];
-	float strafeLoss[MAX_STRAFES];
-	float strafeMax[MAX_STRAFES];
-	int strafeAirtime[MAX_STRAFES];
-	int strafeOverlap[MAX_STRAFES];
-	int strafeDeadair[MAX_STRAFES];
-	float strafeAvgGain[MAX_STRAFES];
-	
-	float strafeAvgEfficiency[MAX_STRAFES];
-	int strafeAvgEfficiencyCount[MAX_STRAFES]; // how many samples are in strafeAvgEfficiency
-	float strafeMaxEfficiency[MAX_STRAFES];
-	
-	StrafeType strafeGraph[MAX_JUMP_FRAMES];
-	float mouseGraph[MAX_JUMP_FRAMES];
+	int strafeCount; // the strafes are in g_strafes
+	Strafe jumpTotals; // the strafes' sums
+
 	float jumpBeamX[MAX_JUMP_FRAMES];
 	float jumpBeamY[MAX_JUMP_FRAMES];
 	JumpBeamColour jumpBeamColour[MAX_JUMP_FRAMES];
@@ -186,39 +283,14 @@ enum struct PlayerData
 	float teleportPos[3];
 	float teleportAngles[3];
 	float teleportVelocity[3];
-	AACall aaCalls[MAX_JUMP_FRAMES];
-}
+	TickRecord tick; // this tick
 
-/**
- * Check if player is overlapping their MOVERIGHT and MOVELEFT buttons.
- *
- * @param x					Buttons;
- * @return 					True if overlapping, false otherwise.
- */
-stock bool IsOverlapping(int buttons, JumpDir jumpDir)
-{
-	if (jumpDir == JUMPDIR_FORWARDS || jumpDir == JUMPDIR_BACKWARDS)
-	{
-		return (buttons & IN_MOVERIGHT) && (buttons & IN_MOVELEFT);
-	}
-	// else if (jumpDir == JUMPDIR_LEFT || jumpDir == JUMPDIR_RIGHT)
-	return (buttons & IN_FORWARD) && (buttons & IN_BACK);
-}
-
-/**
- * Checks if the player is not holding down their MOVERIGHT and MOVELEFT buttons.
- *
- * @param x					Buttons.
- * @return 					True if they're not holding either, false otherwise.
- */
-stock bool IsDeadAirtime(int buttons, JumpDir jumpDir)
-{
-	if (jumpDir == JUMPDIR_FORWARDS || jumpDir == JUMPDIR_BACKWARDS)
-	{
-		return (!(buttons & IN_MOVERIGHT) && !(buttons & IN_MOVELEFT));
-	}
-	// else if (jumpDir == JUMPDIR_LEFT || jumpDir == JUMPDIR_RIGHT)
-	return (!(buttons & IN_FORWARD) && !(buttons & IN_BACK));
+	// The run-up's ticks come first in g_jumpTicks, then the jump's own.
+	int runupTicks;
+	int ladderTicks; // a ladder jump's ticks on the ladder, from its grab
+	bool runupPrevKnown; // whether the tick before the run-up was recorded
+	bool runupPrevAir;
+	bool runupPrevContact;
 }
 
 stock void ToggleCVar(ConVar cvar)

@@ -35,11 +35,11 @@ stock char g_szStrafeType[StrafeType][] = {
 	"$", // STRAFETYPE_OVERLAP
 	".", // STRAFETYPE_NONE
 	
-	"█", // STRAFETYPE_LEFT
+	"|", // STRAFETYPE_LEFT
 	"#", // STRAFETYPE_OVERLAP_LEFT
 	"H", // STRAFETYPE_NONE_LEFT
 	
-	"█", // STRAFETYPE_RIGHT
+	"|", // STRAFETYPE_RIGHT
 	"#", // STRAFETYPE_OVERLAP_RIGHT
 	"H", // STRAFETYPE_NONE_RIGHT
 };
@@ -97,9 +97,11 @@ bool g_lateLoad;
 
 PlayerData g_pd[MAXPLAYERS + 1];
 PlayerData g_failstatPD[MAXPLAYERS + 1];
+TickRecord g_tickRing[MAXPLAYERS + 1][MAX_RUNUP_TICKS];
+ArrayList g_jumpTicks[MAXPLAYERS + 1]; // TickRecords
+ArrayList g_strafes[MAXPLAYERS + 1]; // Strafes
 int g_beamSprite;
 
-ConVar g_airaccelerate;
 ConVar g_gravity;
 ConVar g_maxvelocity;
 
@@ -139,7 +141,6 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_distbugadvchat", CommandAdvchat, "Toggle advanced chat stats.");
 	RegConsoleCmd("sm_distbughelp", CommandHelp, "Distbug command list.");
 	
-	g_airaccelerate = FindConVar("sv_airaccelerate");
 	g_gravity = FindConVar("sv_gravity");
 	g_maxvelocity = FindConVar("sv_maxvelocity");
 	
@@ -162,6 +163,12 @@ public void OnPluginStart()
 	
 	HookEvent("player_jump", Event_PlayerJump);
 	
+	for (int client = 0; client <= MAXPLAYERS; client++)
+	{
+		g_jumpTicks[client] = new ArrayList(sizeof(TickRecord));
+		g_strafes[client] = new ArrayList(sizeof(Strafe));
+	}
+
 	OnPluginStart_Clientprefs();
 	OnPluginStart_AirAccelerate();
 	OnPluginStart_Teleport();
@@ -191,6 +198,10 @@ public void OnClientConnected(int client)
 	PlayerData empty;
 	g_pd[client] = empty;
 	g_failstatPD[client] = empty;
+	for (int i = 0; i < MAX_RUNUP_TICKS; i++)
+	{
+		g_tickRing[client][i].tickCount = -1;
+	}
 	OnClientConnected_Clientprefs(client);
 }
 
@@ -211,6 +222,7 @@ public void Event_PlayerJump(Event event, const char[] name, bool dontBroadcast)
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (GCIsValidClient(client, true))
 	{
+		g_pd[client].airFromJump = true;
 		bool duckbhop = !!(g_pd[client].flags & FL_DUCKING);
 		float groundOffset = GetGroundZ(client, g_pd[client].position) - GetGroundZ(client, g_pd[client].lastGroundPos);
 		JumpType jumpType = JUMPTYPE_NONE;
@@ -331,7 +343,54 @@ public Action CommandHelp(int client, int args)
 		"sm_strafestats        - Toggle distbug strafestats.\n" ...\
 		"sm_distbugstrafegraph - Toggle console strafe graph.\n" ...\
 		"sm_distbugadvchat     - Toggle advanced chat stats.\n" ...\
-		"sm_distbughelp        - Distbug command list.\n");
+		"sm_distbughelp        - Distbug command list.");
+	PrintToConsole(client, "%s", "\nStrafe keys:\n" ...\
+		"W: (or S: A: D:)  forward key\n" ...\
+		"L: R:  █  key held            .  no movement in this direction\n" ...\
+		"       ^  left the surface    v  landed or grabbed a ladder\n" ...\
+		"       \\  walked off\n" ...\
+		"       >  the jump continued past the first 150 ticks\n" ...\
+		"       In the air:\n" ...\
+		"       $  both keys, not moving\n" ...\
+		"       #  both keys, still moving in this direction\n" ...\
+		"       H  no keys, still moving in this direction\n" ...\
+		"\n" ...\
+		"Mouse movement:\n" ...\
+		"L: R:  █  turning in this direction");
+	PrintToConsole(client, "%s", "\nColumns:\n" ...\
+		"Sync       % of the strafe's ticks where your speed went up\n" ...\
+		"Gain (+N)  speed gained, and in brackets from pushes and triggers\n" ...\
+		"Loss (-N)  speed lost, and in brackets to pushes and triggers\n" ...\
+		"           (walls count in Gain and Loss)\n" ...\
+		"Max        top speed in the strafe\n" ...\
+		"Airtime    how long the strafe lasted, in seconds\n" ...\
+		"BA         bad angle: keys held, speed didn't change\n" ...\
+		"OL         both strafe keys held, cancelling out\n" ...\
+		"DA         no movement keys held\n" ...\
+		"Width      degrees you turned\n" ...\
+		"AvgGain    gain per tick\n" ...\
+		"GainEff    gain as a % of the best possible\n" ...\
+		"AngRatio   your angle: 0 best, down to -1 too slow, up to 1 too fast\n" ...\
+		"...        more strafes than the table lists, still counted in the totals");
+	// Two prints, since PrintToConsole cuts a message after 1021 bytes.
+	PrintToConsole(client, "%s", "\nReport:\n" ...\
+		"Block          block distance, on block jumps\n" ...\
+		"Edge           how far from the block's edge you were at takeoff\n" ...\
+		"Landing Edge   how far past the landing block's edge you landed\n" ...\
+		"Miss           how far short of the landing block's edge you fell\n" ...\
+		"Pre            speed when you jumped\n" ...\
+		"Max            top speed in the air\n" ...\
+		"Height         highest point above takeoff");
+	PrintToConsole(client, "%s", "Release        ticks from takeoff to letting go of the forward key (- early, + late,\n" ...\
+		"               ✗ more than 10 late)\n" ...\
+		"Tick           ✓ jumped on the first tick after landing, +N that many ticks later\n" ...\
+		"Airpath        your path's length over the straight distance (1 is straight)\n" ...\
+		"Deviation      how far sideways you landed from a straight jump\n" ...\
+		"Airtime        seconds in the air\n" ...\
+		"Offset         how much higher (+) or lower (-) you landed than you jumped\n" ...\
+		"Crouched       seconds ducked right before landing / in the whole jump\n" ...\
+		"Jumpoff Angle  degrees between where you looked at takeoff and where you went\n" ...\
+		"Stamina        jump fatigue when you jumped: your upward speed was that % lower (VNL)");
 	return Plugin_Handled;
 }
 
@@ -342,8 +401,6 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		return Plugin_Continue;
 	}
 	
-	g_pd[client].lastSidemove    = g_pd[client].sidemove;
-	g_pd[client].lastForwardmove = g_pd[client].forwardmove;
 	g_pd[client].sidemove    = vel[1];
 	g_pd[client].forwardmove = vel[0];
 	
@@ -389,7 +446,10 @@ public void PlayerPostThink(int client)
 	
 	g_pd[client].lastMovetype = g_pd[client].movetype;
 	g_pd[client].movetype = GetEntityMoveType(client);
-	g_pd[client].lastStamina = g_pd[client].stamina;
+	if (g_pd[client].movetype == MOVETYPE_LADDER && g_pd[client].lastMovetype != MOVETYPE_LADDER)
+	{
+		g_pd[client].ladderGrabTick = g_pd[client].tickCount;
+	}
 	g_pd[client].stamina = GCGetClientStamina(client);
 	g_pd[client].gravity = GetEntityGravity(client);
 	// The engine's ladder code leaves entity gravity at 0, which means 1.
@@ -399,6 +459,8 @@ public void PlayerPostThink(int client)
 	}
 	
 	// LJ stuff
+	RecordTick(g_pd[client]);
+
 	if (g_pd[client].framesInAir == 1)
 	{
 		if (!GCVectorsEqual(g_pd[client].lastGroundPos, g_pd[client].lastPosition))
@@ -408,18 +470,12 @@ public void PlayerPostThink(int client)
 		}
 	}
 
-	bool forwardReleased = (g_pd[client].lastButtons & g_jumpDirForwardButton[g_pd[client].jumpDir])
-		&& !(g_pd[client].buttons & g_jumpDirForwardButton[g_pd[client].jumpDir]);
-	if (forwardReleased)
-	{
-		g_pd[client].fwdReleaseFrame = g_pd[client].tickCount;
-	}
-
 	if (!g_pd[client].trackingJump
 		&& g_pd[client].movetype == MOVETYPE_WALK
 		&& g_pd[client].lastMovetype == MOVETYPE_LADDER)
 	{
 		OnPlayerJumped(client, g_pd[client], JUMPTYPE_LAJ);
+		g_pd[client].airFromJump = true;
 	}
 
 	if (g_pd[client].framesOnGround == 1)
@@ -440,6 +496,12 @@ public void PlayerPostThink(int client)
 		}
 		SwapTeleported(g_pd[client]);
 	}
+
+	g_tickRing[client][g_pd[client].tickCount % MAX_RUNUP_TICKS] = g_pd[client].tick;
+	if (g_pd[client].tick.contact)
+	{
+		g_pd[client].airFromJump = false;
+	}
 	g_pd[client].tickCall.called = false;
 	g_pd[client].takeoffPending = false;
 	g_pd[client].tickFloorHit = false;
@@ -450,6 +512,140 @@ public void PlayerPostThink(int client)
 	SetHudTextParams(-1.0, 0.2, 0.02, 255, 255, 255, 255, 0, 0.0, 0.0, 0.0);
 	ShowHudText(client, -1, "pos: %f %f %f", g_pd[client].position[0], g_pd[client].position[1], g_pd[client].position[2]);
 #endif
+}
+
+void RecordTick(PlayerData pd)
+{
+	pd.tick.tickCount = pd.tickCount;
+	pd.tick.call = pd.tickCall;
+	pd.tick.buttons = pd.buttons;
+	pd.tick.forwardmove = pd.forwardmove;
+	pd.tick.sidemove = pd.sidemove;
+	pd.tick.yawDiff = GCNormaliseYaw(pd.angles[1] - pd.lastAngles[1]);
+	pd.tick.speed = GCGetVectorLength2D(pd.velocity);
+	pd.tick.extGain = 0.0;
+	pd.tick.collisionGain = 0.0;
+	if (pd.tickCall.called)
+	{
+		pd.tick.extGain = GCGetVectorLength2D(pd.tickCall.velocityPre) - GCGetVectorLength2D(pd.lastVelocity);
+		pd.tick.collisionGain = pd.tick.speed - GCGetVectorLength2D(pd.tickCall.velocityPost);
+	}
+	pd.tick.ducked = !!(pd.flags & FL_DUCKING);
+	pd.tick.ladder = pd.movetype == MOVETYPE_LADDER;
+	pd.tick.contact = pd.tick.ladder || !!(pd.flags & FL_ONGROUND);
+	pd.tick.jumped = pd.airFromJump;
+}
+
+void SetJumpTick(int client, int index, TickRecord tick)
+{
+	if (index >= g_jumpTicks[client].Length)
+	{
+		g_jumpTicks[client].Resize(index + 1);
+	}
+	g_jumpTicks[client].SetArray(index, tick);
+}
+
+void BuildRunup(int client, PlayerData pd)
+{
+	pd.runupTicks = 0;
+	pd.runupPrevKnown = false;
+	bool ladder = pd.jumpType == JUMPTYPE_LAJ;
+	pd.ladderTicks = ladder ? pd.tickCount - pd.ladderGrabTick : 0;
+	int first = pd.tickCount;
+	for (int tick = pd.tickCount - 1; tick >= 0 && tick >= pd.tickCount - MAX_RUNUP_TICKS; tick--)
+	{
+		TickRecord record;
+		record = g_tickRing[client][tick % MAX_RUNUP_TICKS];
+		if (record.tickCount != tick)
+		{
+			break;
+		}
+
+		bool cut = (record.call.called && record.jumped)
+			|| (!record.call.called && !record.ladder && record.speed == 0.0);
+		if (ladder)
+		{
+			cut = tick < pd.ladderGrabTick;
+		}
+		else if (!cut && pd.runupTicks >= RUNUP_TICKS)
+		{
+			cut = !(pd.jumpType == JUMPTYPE_WJ && record.call.called);
+		}
+		if (cut)
+		{
+			pd.runupPrevKnown = true;
+			pd.runupPrevAir = record.call.called;
+			pd.runupPrevContact = record.contact;
+			break;
+		}
+		pd.runupTicks++;
+		first = tick;
+	}
+	for (int tick = first; tick < pd.tickCount; tick++)
+	{
+		SetJumpTick(client, tick - first, g_tickRing[client][tick % MAX_RUNUP_TICKS]);
+	}
+
+	pd.forwardButton = g_jumpDirForwardButton[pd.jumpDir];
+	if (pd.jumpType == JUMPTYPE_LAJ)
+	{
+		pd.forwardButton = IN_FORWARD;
+		// The key comes from the stay's last RUNUP_TICKS ticks, however much of it the run-up shows.
+		for (int i = pd.runupTicks - 1; i >= 0 && i >= pd.runupTicks - RUNUP_TICKS; i--)
+		{
+			TickRecord tick;
+			g_jumpTicks[client].GetArray(i, tick);
+			if (!tick.ladder)
+			{
+				break;
+			}
+			if (tick.buttons & (IN_FORWARD | IN_BACK))
+			{
+				pd.forwardButton = (tick.buttons & IN_FORWARD) ? IN_FORWARD : IN_BACK;
+				break;
+			}
+		}
+	}
+
+	pd.releaseRef = pd.runupTicks;
+	int refTick = pd.tickCount;
+	if (pd.jumpType == JUMPTYPE_WJ)
+	{
+		pd.releaseRef = -1;
+		for (int i = pd.runupTicks - 1; i >= 0; i--)
+		{
+			TickRecord tick;
+			g_jumpTicks[client].GetArray(i, tick);
+			bool prevGrounded = pd.runupPrevKnown && !pd.runupPrevAir;
+			if (i > 0)
+			{
+				TickRecord prev;
+				g_jumpTicks[client].GetArray(i - 1, prev);
+				prevGrounded = !prev.call.called;
+			}
+			if (tick.call.called && prevGrounded)
+			{
+				pd.releaseRef = i;
+				refTick = tick.tickCount;
+				break;
+			}
+		}
+	}
+
+	pd.releaseEarly = RELEASE_NO_KEY;
+	for (int tick = refTick - 1; tick >= 0 && tick >= refTick - RUNUP_TICKS; tick--)
+	{
+		int index = tick % MAX_RUNUP_TICKS;
+		if (g_tickRing[client][index].tickCount != tick)
+		{
+			break;
+		}
+		if (g_tickRing[client][index].buttons & pd.forwardButton)
+		{
+			pd.releaseEarly = refTick - 1 - tick;
+			break;
+		}
+	}
 }
 
 void ResetJump(PlayerData pd)
@@ -470,30 +666,11 @@ void ResetJump(PlayerData pd)
 	// pd.jumpType = JUMPTYPE_NONE;
 	// NOTE: don't reset jumpType or lastJumpType
 	pd.jumpMaxspeed = 0.0;
-	pd.jumpSync = 0.0;
 	pd.jumpEdge = 0.0;
 	pd.jumpBlockDist = 0.0;
 	pd.jumpHeight = 0.0;
 	pd.jumpAirtime = 0;
-	pd.jumpOverlap = 0;
-	pd.jumpDeadair = 0;
 	pd.jumpAirpath = 0.0;
-	
-	pd.strafeCount = 0;
-	for (int i = 0; i < MAX_STRAFES; i++)
-	{
-		pd.strafeSync[i] = 0.0;
-		pd.strafeGain[i] = 0.0;
-		pd.strafeLoss[i] = 0.0;
-		pd.strafeMax[i] = 0.0;
-		pd.strafeAirtime[i] = 0;
-		pd.strafeOverlap[i] = 0;
-		pd.strafeDeadair[i] = 0;
-		pd.strafeAvgGain[i] = 0.0;
-		pd.strafeAvgEfficiency[i] = 0.0;
-		pd.strafeAvgEfficiencyCount[i] = 0;
-		pd.strafeMaxEfficiency[i] = GC_FLOAT_NEGATIVE_INFINITY;
-	}
 }
 
 bool IsWishspeedMovingLeft(float forwardspeed, float sidespeed, JumpDir jumpDir)
@@ -530,20 +707,6 @@ bool IsWishspeedMovingRight(float forwardspeed, float sidespeed, JumpDir jumpDir
 	}
 	// else if (jumpDir == JUMPDIR_RIGHT)
 	return forwardspeed < 0.0;
-}
-
-bool IsNewStrafe(PlayerData pd)
-{
-	if (pd.jumpDir == JUMPDIR_FORWARDS || pd.jumpDir == JUMPDIR_BACKWARDS)
-	{
-		return ((pd.sidemove > 0.0 && pd.lastSidemove <= 0.0)
-				|| (pd.sidemove < 0.0 && pd.lastSidemove >= 0.0))
-				&& pd.jumpAirtime != 1;
-	}
-	// else if (pd.jumpDir == JUMPDIR_LEFT || pd.jumpDir == JUMPDIR_RIGHT)
-	return ((pd.forwardmove > 0.0 && pd.lastForwardmove <= 0.0)
-				|| (pd.forwardmove < 0.0 && pd.lastForwardmove >= 0.0))
-				&& pd.jumpAirtime != 1;
 }
 
 void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
@@ -588,9 +751,9 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 	}
 
 	int beamIndex = pd.jumpAirtime;
+	SetJumpTick(client, pd.runupTicks + beamIndex, pd.tick);
 	if (beamIndex < MAX_JUMP_FRAMES)
 	{
-		pd.aaCalls[beamIndex] = pd.tickCall;
 		pd.jumpBeamX[beamIndex] = pd.position[0];
 		pd.jumpBeamY[beamIndex] = pd.position[1];
 		pd.jumpBeamColour[beamIndex] = JUMPBEAM_NEUTRAL;
@@ -605,13 +768,9 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 	}
 	
 	float lastSpeed = GCGetVectorLength2D(pd.lastVelocity);
-	if (speed > lastSpeed)
+	if (speed > lastSpeed && beamIndex < MAX_JUMP_FRAMES)
 	{
-		pd.jumpSync++;
-		if (beamIndex < MAX_JUMP_FRAMES)
-		{
-			pd.jumpBeamColour[beamIndex] = JUMPBEAM_GAIN;
-		}
+		pd.jumpBeamColour[beamIndex] = JUMPBEAM_GAIN;
 	}
 	else if (speed < lastSpeed && beamIndex < MAX_JUMP_FRAMES)
 	{
@@ -629,172 +788,6 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		pd.jumpHeight = height;
 	}
 	
-	if (IsOverlapping(pd.buttons, pd.jumpDir))
-	{
-		pd.jumpOverlap++;
-	}
-	
-	if (IsDeadAirtime(pd.buttons, pd.jumpDir))
-	{
-		pd.jumpDeadair++;
-	}
-	
-	// strafestats!
-	if (pd.strafeCount + 1 < MAX_STRAFES)
-	{
-		if (IsNewStrafe(pd))
-		{
-			pd.strafeCount++;
-		}
-		
-		int strafe = pd.strafeCount;
-		
-		pd.strafeAirtime[strafe]++;
-		
-		if (speed > lastSpeed)
-		{
-			pd.strafeSync[strafe] += 1.0;
-			pd.strafeGain[strafe] += speed - lastSpeed;
-		}
-		else if (speed < lastSpeed)
-		{
-			pd.strafeLoss[strafe] += lastSpeed - speed;
-		}
-		
-		if (speed > pd.strafeMax[strafe])
-		{
-			pd.strafeMax[strafe] = speed;
-		}
-		
-		if (IsOverlapping(pd.buttons, pd.jumpDir))
-		{
-			pd.strafeOverlap[strafe]++;
-		}
-		
-		if (IsDeadAirtime(pd.buttons, pd.jumpDir))
-		{
-			pd.strafeDeadair[strafe]++;
-		}
-		
-		// efficiency!
-		{
-			float maxWishspeed = 30.0;
-			float airaccelerate = g_airaccelerate.FloatValue;
-			// NOTE: Assume 250 maxspeed cos this is KZ!
-			float maxspeed = 250.0;
-			if (pd.flags & FL_DUCKING)
-			{
-				maxspeed *= 0.34;
-			}
-			else if (pd.buttons & IN_SPEED)
-			{
-				maxspeed *= 0.52;
-			}
-			
-			if (pd.lastStamina > 0)
-			{
-				float speedScale = GCFloatClamp(1.0 - pd.lastStamina / 100.0, 0.0, 1.0);
-				speedScale *= speedScale;
-				maxspeed *= speedScale;
-			}
-			
-			// calculate zvel 1 tick before pd.lastVelocity and during movement processing
-			float zvel = pd.lastVelocity[2] + (g_gravity.FloatValue * frametime * 0.5 * pd.gravity);
-			if (zvel > 0.0 && zvel <= 140.0)
-			{
-				maxspeed *= 0.25;
-			}
-			
-			float yawdiff = FloatAbs(GCNormaliseYaw(pd.angles[1] - pd.lastAngles[1]));
-			float perfectYawDiff = yawdiff;
-			if (lastSpeed > 0.0)
-			{
-				float accelspeed = airaccelerate * maxspeed * frametime;
-				if (accelspeed > maxWishspeed)
-				{
-					accelspeed = maxWishspeed;
-				}
-				if (lastSpeed >= maxWishspeed)
-				{
-					perfectYawDiff = RadToDeg(ArcSine(accelspeed / lastSpeed));
-				}
-				else
-				{
-					perfectYawDiff = 0.0;
-				}
-			}
-			float efficiency = 100.0;
-			if (perfectYawDiff != 0.0)
-			{
-				efficiency = (yawdiff - perfectYawDiff) / perfectYawDiff * 100.0 + 100.0;
-			}
-			
-			pd.strafeAvgEfficiency[strafe] += efficiency;
-			pd.strafeAvgEfficiencyCount[strafe]++;
-			if (efficiency > pd.strafeMaxEfficiency[strafe])
-			{
-				pd.strafeMaxEfficiency[strafe] = efficiency;
-			}
-			
-			DEBUG_CONSOLE(1, "%i\t%f\t%f\t%f\t%f\t%f", strafe, (yawdiff - perfectYawDiff), pd.sidemove, yawdiff, perfectYawDiff, speed);
-		}
-	}
-	
-	// strafe type and mouse graph
-	if (pd.jumpAirtime - 1 < MAX_JUMP_FRAMES)
-	{
-		StrafeType strafeType = STRAFETYPE_NONE;
-		
-		bool moveLeft = !!(pd.buttons & g_jumpDirLeftButton[pd.jumpDir]);
-		bool moveRight = !!(pd.buttons & g_jumpDirRightButton[pd.jumpDir]);
-		
-		bool velLeft = IsWishspeedMovingLeft(pd.forwardmove, pd.sidemove, pd.jumpDir);
-		bool velRight = IsWishspeedMovingRight(pd.forwardmove, pd.sidemove, pd.jumpDir);
-		bool velIsZero = !velLeft && !velRight;
-		
-		if (moveLeft && !moveRight && velLeft)
-		{
-			strafeType = STRAFETYPE_LEFT;
-		}
-		else if (moveRight && !moveLeft && velRight)
-		{
-			strafeType = STRAFETYPE_RIGHT;
-		}
-		else if (moveRight && !moveLeft && velRight)
-		{
-			strafeType = STRAFETYPE_LEFT;
-		}
-		else if (moveRight && moveLeft && velIsZero)
-		{
-			strafeType = STRAFETYPE_OVERLAP;
-		}
-		else if (moveRight && moveLeft && velLeft)
-		{
-			strafeType = STRAFETYPE_OVERLAP_LEFT;
-		}
-		else if (moveRight && moveLeft && velRight)
-		{
-			strafeType = STRAFETYPE_OVERLAP_RIGHT;
-		}
-		else if (!moveRight && !moveLeft && velIsZero)
-		{
-			strafeType = STRAFETYPE_NONE;
-		}
-		else if (!moveRight && !moveLeft && velLeft)
-		{
-			strafeType = STRAFETYPE_NONE_LEFT;
-		}
-		else if (!moveRight && !moveLeft && velRight)
-		{
-			strafeType = STRAFETYPE_NONE_RIGHT;
-		}
-		
-		pd.strafeGraph[pd.jumpAirtime - 1] = strafeType;
-		float yawDiff = GCNormaliseYaw(pd.angles[1] - pd.lastAngles[1]);
-		// Offset index by 2 to align mouse movement with button presses.
-		int yawIndex = GCIntMax(pd.jumpAirtime - 2, 0);
-		pd.mouseGraph[yawIndex] = yawDiff;
-	}
 	// check for failstat after jump tracking is done
 	// A landing tick has no falling speed to interpolate the crossing from.
 	if (!(pd.flags & FL_ONGROUND))
@@ -930,9 +923,10 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 		}
 	}
 	
+	BuildRunup(client, pd);
+
 	if (jumpType != JUMPTYPE_LAJ)
 	{
-		pd.jumpFrame = pd.tickCount;
 		pd.jumpAngles = pd.angles;
 		// The jump's own move replaces this when it reaches the air step.
 		SetTakeoff(client, pd, pd.position, pd.velocity);
@@ -944,7 +938,6 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 		// NOTE: for ladderjump set prespeed and stamina to values that don't get shown
 		pd.prespeedFog = -1;
 		pd.prespeedStamina = 0.0;
-		pd.jumpFrame = pd.tickCount - 1;
 		pd.jumpPos = pd.lastPosition;
 		pd.jumpAngles = pd.lastAngles;
 		
@@ -1117,43 +1110,224 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 	ResetJump(pd);
 }
 
+void CalcStrafeStats(int client, PlayerData pd)
+{
+	g_strafes[client].Clear();
+	Strafe strafe;
+	Strafe empty;
+	int strafeStart = -1;
+	pd.jumpTotals = empty;
+	pd.jumpDuck = 0;
+	pd.jumpDuckEnd = 0;
+	for (int i = 0; i < pd.jumpAirtime; i++)
+	{
+		TickRecord tick;
+		g_jumpTicks[client].GetArray(pd.runupTicks + i, tick);
+		if (!tick.call.called)
+		{
+			continue;
+		}
+
+		int turn = FloatSign(tick.yawDiff);
+		if (strafeStart == -1 || (strafe.turn != 0 && strafe.turn == -turn))
+		{
+			if (strafeStart != -1)
+			{
+				FinishStrafe(client, pd, strafe, strafeStart, i);
+			}
+			strafeStart = i;
+			strafe = empty;
+			strafe.turn = turn;
+		}
+		else if (strafe.turn == 0)
+		{
+			strafe.turn = turn;
+		}
+
+		float pre = GCGetVectorLength2D(tick.call.velocityPre);
+		float post = GCGetVectorLength2D(tick.call.velocityPost);
+		float change[3];
+		SubtractVectors(tick.call.velocityPost, tick.call.velocityPre, change);
+		strafe.calls++;
+		if (tick.call.wishspeed == 0.0)
+		{
+			if ((tick.buttons & IN_FORWARD && tick.buttons & IN_BACK)
+				|| (tick.buttons & IN_MOVELEFT && tick.buttons & IN_MOVERIGHT))
+			{
+				strafe.overlap++;
+			}
+			else
+			{
+				strafe.deadair++;
+			}
+		}
+		else if (GCGetVectorLength2D(change) <= JS_EPSILON)
+		{
+			strafe.badAngles++;
+		}
+		else if (post - pre > JS_EPSILON)
+		{
+			strafe.sync++;
+		}
+
+		strafe.maxGain += tick.call.CalcIdealGain();
+		AddStrafeGain(strafe, post - pre);
+		AddStrafeGain(strafe, tick.collisionGain);
+		if (tick.extGain > 0.0)
+		{
+			strafe.extGain += tick.extGain;
+		}
+		else
+		{
+			strafe.extLoss -= tick.extGain;
+		}
+		strafe.width += FloatAbs(tick.yawDiff);
+		strafe.max = GCFloatMax(strafe.max, tick.speed);
+
+		pd.jumpDuckEnd = tick.ducked ? pd.jumpDuckEnd + 1 : 0;
+		if (tick.ducked)
+		{
+			pd.jumpDuck++;
+		}
+	}
+	if (strafeStart != -1)
+	{
+		FinishStrafe(client, pd, strafe, strafeStart, pd.jumpAirtime);
+	}
+	pd.strafeCount = g_strafes[client].Length;
+}
+
+void FinishStrafe(int client, PlayerData pd, Strafe strafe, int start, int end)
+{
+	CalcAngleRatioStats(client, pd, strafe, start, end);
+	g_strafes[client].PushArray(strafe);
+	pd.jumpTotals.calls += strafe.calls;
+	pd.jumpTotals.sync += strafe.sync;
+	pd.jumpTotals.badAngles += strafe.badAngles;
+	pd.jumpTotals.overlap += strafe.overlap;
+	pd.jumpTotals.deadair += strafe.deadair;
+	pd.jumpTotals.gain += strafe.gain;
+	pd.jumpTotals.maxGain += strafe.maxGain;
+}
+
+void AddStrafeGain(Strafe strafe, float speedChange)
+{
+	if (speedChange > 0.0)
+	{
+		strafe.gain += speedChange;
+	}
+	else
+	{
+		strafe.loss -= speedChange;
+	}
+}
+
+void CalcAngleRatioStats(int client, PlayerData pd, Strafe strafe, int start, int end)
+{
+	ArrayList ratios = new ArrayList();
+	float total;
+	for (int i = start; i < end; i++)
+	{
+		TickRecord tick;
+		g_jumpTicks[client].GetArray(pd.runupTicks + i, tick);
+		AACall call;
+		call = tick.call;
+		float pre = GCGetVectorLength2D(call.velocityPre);
+		if (!call.called || pre == 0.0)
+		{
+			continue;
+		}
+
+		float velocityYaw = RadToDeg(ArcTangent2(call.velocityPre[1], call.velocityPre[0]));
+		// A call with no keys has no wish direction, so the view yaw stands in.
+		float wishYaw = call.wishspeed != 0.0 ? RadToDeg(ArcTangent2(call.wishdir[1], call.wishdir[0])) : call.currentYaw;
+		float angle = GCNormaliseYaw(wishYaw - velocityYaw);
+		float minYaw = GCNormaliseYaw(call.CalcMinYaw());
+		float idealYaw = GCNormaliseYaw(call.CalcIdealYaw());
+		float maxYaw = GCNormaliseYaw(call.CalcMaxYaw());
+
+		// The ideal angle is for left turns. Not turning, take the side closer to it.
+		if (strafe.turn == -1 || (strafe.turn == 0
+			&& FloatAbs(GCNormaliseYaw(angle - idealYaw)) > FloatAbs(GCNormaliseYaw(-angle - idealYaw))))
+		{
+			angle = -angle;
+		}
+		float post = GCGetVectorLength2D(call.velocityPost);
+		if (angle < 0.0 && post > pre)
+		{
+			angle = -angle;
+		}
+		if (angle > maxYaw + 20.0 || angle < minYaw - 20.0)
+		{
+			continue;
+		}
+
+		float gainRatio = (post - pre) / call.CalcIdealGain();
+		float ratio = 1.0;
+		if (angle < minYaw)
+		{
+			ratio = -1.0;
+		}
+		else if (angle < idealYaw)
+		{
+			ratio = gainRatio - 1.0;
+		}
+		else if (angle < maxYaw)
+		{
+			ratio = 1.0 - gainRatio;
+		}
+		ratios.Push(ratio);
+		total += ratio;
+	}
+
+	int count = ratios.Length;
+	strafe.angRatioCount = count;
+	if (count)
+	{
+		ratios.Sort(Sort_Ascending, Sort_Float);
+		strafe.angRatioAvg = total / count;
+		strafe.angRatioMed = ratios.Get(count / 2);
+		strafe.angRatioMax = ratios.Get(count - 1);
+	}
+	delete ratios;
+}
+
+void CalcRelease(int client, PlayerData pd)
+{
+	int total = pd.runupTicks + pd.jumpAirtime;
+	pd.jumpRelease = RELEASE_NO_KEY;
+	if (pd.releaseRef < 0 || pd.releaseRef >= total)
+	{
+		return;
+	}
+	TickRecord tick;
+	g_jumpTicks[client].GetArray(pd.releaseRef, tick);
+	if (!(tick.buttons & pd.forwardButton))
+	{
+		if (pd.releaseEarly != RELEASE_NO_KEY)
+		{
+			pd.jumpRelease = -pd.releaseEarly;
+		}
+		return;
+	}
+	pd.jumpRelease = RELEASE_HELD;
+	for (int i = pd.releaseRef; i < total; i++)
+	{
+		g_jumpTicks[client].GetArray(i, tick);
+		if (!(tick.buttons & pd.forwardButton))
+		{
+			pd.jumpRelease = i - pd.releaseRef;
+			return;
+		}
+	}
+}
+
 void FinishTrackingJump(int client, PlayerData pd)
 {
 	// finish up stats:
-	float xAxisVeer = FloatAbs(pd.landPos[0] - pd.jumpPos[0]);
-	float yAxisVeer = FloatAbs(pd.landPos[1] - pd.jumpPos[1]);
-	pd.jumpVeer = GCFloatMin(xAxisVeer, yAxisVeer);
-	
-	pd.jumpFwdRelease = pd.fwdReleaseFrame - pd.jumpFrame;
-	pd.jumpSync = (pd.jumpSync / float(pd.jumpAirtime) * 100.0);
-	
-	for (int strafe; strafe < pd.strafeCount + 1; strafe++)
-	{
-		// average gain
-		pd.strafeAvgGain[strafe] = (pd.strafeGain[strafe] / pd.strafeAirtime[strafe]);
-		
-		// efficiency!
-		if (pd.strafeAvgEfficiencyCount[strafe])
-		{
-			pd.strafeAvgEfficiency[strafe] /= float(pd.strafeAvgEfficiencyCount[strafe]);
-		}
-		else
-		{
-			pd.strafeAvgEfficiency[strafe] = GC_FLOAT_NAN;
-		}
-		
-		// sync
-		
-		if (pd.strafeAirtime[strafe] != 0.0)
-		{
-			pd.strafeSync[strafe] = (pd.strafeSync[strafe] / float(pd.strafeAirtime[strafe]) * 100.0);
-		}
-		else
-		{
-			pd.strafeSync[strafe] = 0.0;
-		}
-	}
-	
+	CalcStrafeStats(client, pd);
+	CalcRelease(client, pd);
+
 	// airpath!
 	{
 		float delta[3];

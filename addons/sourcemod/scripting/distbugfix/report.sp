@@ -108,200 +108,667 @@ void PrintStats(int client, PlayerData pd)
 		}
 	}
 
-	char fwdRelease[32] = "";
-	if (pd.jumpFwdRelease == 0)
-	{
-		FormatEx(fwdRelease, sizeof(fwdRelease), "Fwd: {gr}0");
-	}
-	else if (GCIntAbs(pd.jumpFwdRelease) > 16)
-	{
-		FormatEx(fwdRelease, sizeof(fwdRelease), "Fwd: {dr}No");
-	}
-	else if (pd.jumpFwdRelease > 0)
-	{
-		FormatEx(fwdRelease, sizeof(fwdRelease), "Fwd: {dr}+%i", pd.jumpFwdRelease);
-	}
-	else
-	{
-		FormatEx(fwdRelease, sizeof(fwdRelease), "Fwd: {sb}%i", pd.jumpFwdRelease);
-	}
-
-	char edge[32] = "";
-	char chatEdge[32] = "";
-	bool hasEdge = false;
-	if (pd.jumpEdge >= 0.0 && pd.jumpEdge < MAX_EDGE)
-	{
-		FormatEx(edge, sizeof(edge), "Edge: %.4f", pd.jumpEdge);
-		FormatEx(chatEdge, sizeof(chatEdge), "Edge: {l}%.2f{g}", pd.jumpEdge);
-		hasEdge = true;
-	}
-
-	char block[32] = "";
-	char chatBlock[32] = "";
-	bool hasBlock = false;
-	if (GCIsFloatInRange(pd.jumpBlockDist,
-		g_jumpRange[pd.jumpType][0].FloatValue,
-		g_jumpRange[pd.jumpType][1].FloatValue))
-	{
-		FormatEx(block, sizeof(block), "Block: %i", RoundFloat(pd.jumpBlockDist));
-		FormatEx(chatBlock, sizeof(chatBlock), "({l}%i{g})", RoundFloat(pd.jumpBlockDist));
-		hasBlock = true;
-	}
-
-	char landEdge[32] = "";
-	bool hasLandEdge = false;
-	if (FloatAbs(pd.jumpLandEdge) < MAX_EDGE)
-	{
-		FormatEx(landEdge, sizeof(landEdge), "Land Edge: %.4f", pd.jumpLandEdge);
-		hasLandEdge = true;
-	}
-
-	char fog[32];
-	bool hasFOG = false;
-	if (pd.prespeedFog <= MAX_BHOP_FRAMES && pd.prespeedFog >= 0)
-	{
-		FormatEx(fog, sizeof(fog), "FOG: %i", pd.prespeedFog);
-		hasFOG = true;
-	}
-
-	char stamina[32];
-	bool hasStamina = false;
-	if (pd.prespeedStamina != 0.0)
-	{
-		FormatEx(stamina, sizeof(stamina), "Stamina: %.1f", pd.prespeedStamina);
-		hasStamina = true;
-	}
-
-	char offset[32];
-	bool hasOffset = false;
-	if (pd.jumpGroundZ != pd.jumpPos[2])
-	{
-		FormatEx(offset, sizeof(offset), "Ground offset: %.4f", pd.jumpPos[2] - pd.jumpGroundZ);
-		hasOffset = true;
-	}
-
-	char chatStats[1024];
-	if (!IsSettingEnabled(client, SETTINGS_ADV_CHAT_STATS))
-	{
-		FormatEx(chatStats, sizeof(chatStats), CHAT_PREFIX..." {g}%s%s: {l}%.3f {d}[{g}%s%sVeer: {l}%.1f"...CHAT_SPACER...\
-													"%s"...CHAT_SPACER..."Sync: {l}%.0f"...CHAT_SPACER..."Max: {l}%.0f{d}]",
-			pd.failedJump ? "F " : "",
-			g_jumpTypes[pd.jumpType],
-			pd.jumpDistance,
-
-			chatEdge,
-			hasEdge ? CHAT_SPACER : "",
-			pd.jumpVeer,
-			fwdRelease,
-			pd.jumpSync,
-			pd.jumpMaxspeed
-		);
-	}
-	else
-	{
-		FormatEx(chatStats, sizeof(chatStats), CHAT_PREFIX..." {g}%s%s: {l}%.4f {d}[{g}%s%s%s%sPre: {l}%.2f"...CHAT_SPACER..."Airpath: {l}%.3f"...CHAT_SPACER...\
-												"Max: {l}%.1f"...CHAT_SPACER..."Veer: {l}%.1f"...CHAT_SPACER..."Sync: {l}%.0f"...CHAT_SPACER...\
-												"%s{l}%i"...CHAT_SPACER..."%s"...CHAT_SPACER..."OL/DA: {l}%i{g}/{l}%i{d}]",
-			pd.failedJump ? "F " : "",
-			g_jumpTypes[pd.jumpType],
-			pd.jumpDistance,
-
-			chatEdge,
-			hasBlock ? " " : "",
-			chatBlock,
-			hasEdge ? CHAT_SPACER : "",
-			pd.jumpPrespeed,
-			pd.jumpAirpath,
-			pd.jumpMaxspeed,
-			pd.jumpVeer,
-			pd.jumpSync,
-			pd.jumpType != JUMPTYPE_LAJ ? "Jump Ang: " : "Air: ",
-			pd.jumpType != JUMPTYPE_LAJ ? RoundFloat(pd.jumpJumpoffAngle) : pd.jumpAirtime,
-			fwdRelease,
-			pd.jumpOverlap,
-			pd.jumpDeadair
-		);
-	}
-
-	ClientAndSpecsPrintChat(client, "%s", chatStats);
-
-	// TODO: remove jump direction from ladderjumps
 	char consoleStats[1024];
-	FormatEx(consoleStats, sizeof(consoleStats), "\n"...CONSOLE_PREFIX..." %s%s: %.5f [%s%s%s%sVeer: %.4f | %s | Sync: %.2f | Max: %.3f]\n"...\
-												   "[%s%sPre: %.4f | OL/DA: %i/%i | Jumpoff Angle: %.3f | Airpath: %.4f]\n"...\
-												   "[Strafes: %i | Airtime: %i | Jump Direction: %s | %s%sHeight: %.4f%s%s%s%s]",
-		pd.failedJump ? "FAILED " : "",
-		g_jumpTypes[pd.jumpType],
-		pd.jumpDistance,
-		block,
-		hasBlock ? " | " : "",
-		edge,
-		hasEdge ? " | " : "",
-		pd.jumpVeer,
-		fwdRelease,
-		pd.jumpSync,
-		pd.jumpMaxspeed,
-
-		landEdge,
-		hasLandEdge ? " | " : "",
-		pd.jumpPrespeed,
-		pd.jumpOverlap,
-		pd.jumpDeadair,
-		pd.jumpJumpoffAngle,
-		pd.jumpAirpath,
-
-		pd.strafeCount + 1,
-		pd.jumpAirtime,
-		g_jumpDirString[pd.jumpDir],
-		fog,
-		hasFOG ? " | " : "",
-		pd.jumpHeight,
-		hasOffset ? " | " : "",
-		offset,
-		hasStamina ? " | " : "",
-		stamina
-	);
-
-	CRemoveTags(consoleStats, sizeof(consoleStats));
-	ClientAndSpecsPrintConsole(client, consoleStats);
+	FormatConsoleHeader(pd, consoleStats, sizeof(consoleStats));
+	FormatChatStats(client, pd);
+	ClientAndSpecsPrintConsole(client, "%s", consoleStats);
 
 	if (!IsSettingEnabled(client, SETTINGS_DISABLE_STRAFE_STATS))
 	{
-		ClientAndSpecsPrintConsole(client, " #.  Sync    Gain   Loss   Max  Air  OL  DA  AvgGain  Avg efficiency, (max efficiency)");
-		for (int strafe; strafe <= pd.strafeCount && strafe < MAX_STRAFES; strafe++)
+		// Each ext bracket pads to the widest of its kind in the table, from (+0.00)'s 7, and Loss to one more than its widest, from 7, so the columns stay aligned.
+		int gainExtWidth = 7;
+		int lossExtWidth = 7;
+		int lossWidth = 7;
+		int listed = GCIntMin(pd.strafeCount, MAX_TABLE_STRAFES);
+		for (int s = 0; s < listed; s++)
 		{
-			ClientAndSpecsPrintConsole(client, "%2i. %5.1f%% %6.2f %6.2f  %5.1f %3i %3i %3i  %3.2f     %3i%% (%3i%%)",
-				strafe + 1,
-				pd.strafeSync[strafe],
-				pd.strafeGain[strafe],
-				pd.strafeLoss[strafe],
-				pd.strafeMax[strafe],
-				pd.strafeAirtime[strafe],
-				pd.strafeOverlap[strafe],
-				pd.strafeDeadair[strafe],
-				pd.strafeAvgGain[strafe],
-				RoundFloat(pd.strafeAvgEfficiency[strafe]),
-				RoundFloat(pd.strafeMaxEfficiency[strafe])
+			Strafe strafe;
+			g_strafes[client].GetArray(s, strafe);
+			char gainExt[16];
+			char lossExt[16];
+			FormatStrafeExts(strafe, gainExt, lossExt, sizeof(gainExt));
+			gainExtWidth = GCIntMax(gainExtWidth, strlen(gainExt));
+			lossExtWidth = GCIntMax(lossExtWidth, strlen(lossExt));
+			char value[16];
+			lossWidth = GCIntMax(lossWidth, FormatRounded(value, sizeof(value), strafe.loss, 2) + 2);
+		}
+		char gainLabel[32] = "Gain";
+		char lossLabel[32] = "Loss";
+		PadRight(gainLabel, sizeof(gainLabel), 8 + gainExtWidth);
+		PadRight(lossLabel, sizeof(lossLabel), 2 + lossWidth + lossExtWidth);
+		ClientAndSpecsPrintConsole(client, "\n #.  Sync  %s%sMax      Airtime  BA  OL  DA  Width  AvgGain  GainEff  AngRatio(Avg/Med/Max)",
+			gainLabel, lossLabel);
+		for (int s = 0; s < listed; s++)
+		{
+			Strafe strafe;
+			g_strafes[client].GetArray(s, strafe);
+			char gainExt[16];
+			char lossExt[16];
+			FormatStrafeExts(strafe, gainExt, lossExt, sizeof(gainExt));
+			PadRight(gainExt, sizeof(gainExt), gainExtWidth);
+			PadRight(lossExt, sizeof(lossExt), lossExtWidth);
+			char gain[16];
+			char loss[16];
+			char max[16];
+			char width[16];
+			char avgGain[16];
+			char airtime[16];
+			FormatRounded(gain, sizeof(gain), strafe.gain, 2, 7);
+			// Loss keeps its minus at zero, so the minus takes the pad space before the size.
+			FormatRounded(loss, sizeof(loss), strafe.loss, 2, lossWidth);
+			loss[FindCharInString(loss, ' ', true)] = '-';
+			FormatRounded(max, sizeof(max), strafe.max, 2, 10);
+			FormatRounded(airtime, sizeof(airtime), strafe.calls * GetTickInterval(), 3, 8);
+			FormatRounded(width, sizeof(width), strafe.width, 1, 6);
+			FormatRounded(avgGain, sizeof(avgGain), strafe.gain / strafe.calls, 2, 6);
+			char gainEff[16];
+			FormatGainEff(strafe.gain, strafe.maxGain, gainEff, sizeof(gainEff));
+			char angRatio[32] = "N/A";
+			if (strafe.angRatioCount)
+			{
+				char avg[16];
+				char med[16];
+				char most[16];
+				FormatRounded(avg, sizeof(avg), strafe.angRatioAvg, 2);
+				FormatRounded(med, sizeof(med), strafe.angRatioMed, 2);
+				FormatRounded(most, sizeof(most), strafe.angRatioMax, 2);
+				FormatEx(angRatio, sizeof(angRatio), "%s/%s/%s", avg, med, most);
+			}
+			ClientAndSpecsPrintConsole(client, "%2i.%4i%%%s %s%s %s%s%s%6i%4i%4i%s°%s     %-9s%s",
+				s + 1,
+				Percent(strafe.sync, strafe.calls),
+				gain,
+				gainExt,
+				loss,
+				lossExt,
+				max,
+				airtime,
+				strafe.badAngles,
+				strafe.overlap,
+				strafe.deadair,
+				width,
+				avgGain,
+				gainEff,
+				angRatio
 			);
+		}
+		if (pd.strafeCount > listed)
+		{
+			int more = pd.strafeCount - listed;
+			ClientAndSpecsPrintConsole(client, "... %i more %s, counted in the totals", more, more == 1 ? "strafe" : "strafes");
 		}
 	}
 
-	// hud text
-	char strafeLeft[512] = "";
-	int slIndex;
-	char strafeRight[512] = "";
-	int srIndex;
-	char mouseLeft[512] = "";
-	int mlIndex;
-	char mouseRight[512] = "";
-	int mrIndex;
+	char forwardRow[1024];
+	char keysLeft[1024];
+	char keysRight[1024];
+	char mouseLeft[1024];
+	char mouseRight[1024];
+	BuildConsoleGraph(client, pd, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, sizeof(forwardRow));
+	// The rows are built a byte per column, and █ takes three, so it replaces | only here.
+	ReplaceString(forwardRow, sizeof(forwardRow), "|", "█");
+	ReplaceString(keysLeft, sizeof(keysLeft), "|", "█");
+	ReplaceString(keysRight, sizeof(keysRight), "|", "█");
+	ReplaceString(mouseLeft, sizeof(mouseLeft), "|", "█");
+	ReplaceString(mouseRight, sizeof(mouseRight), "|", "█");
+	if (!IsSettingEnabled(client, SETTINGS_DISABLE_STRAFE_GRAPH))
+	{
+		// One row per print, since a print holds at most 1024 bytes.
+		ClientAndSpecsPrintConsole(client, "\nStrafe keys:\n%c: %s", GetButtonLetter(pd.forwardButton), forwardRow);
+		ClientAndSpecsPrintConsole(client, "L: %s", keysLeft);
+		ClientAndSpecsPrintConsole(client, "R: %s", keysRight);
+		ClientAndSpecsPrintConsole(client, "Mouse movement:\nL: %s", mouseLeft);
+		ClientAndSpecsPrintConsole(client, "R: %s\n\n", mouseRight);
+	}
 
-	char hudStrafeLeft[4096] = "";
-	int hslIndex;
-	char hudStrafeRight[4096] = "";
-	int hsrIndex;
-	char hudMouse[4096] = "";
-	int hmIndex;
+	if (IsSettingEnabled(client, SETTINGS_SHOW_HUD_GRAPH))
+	{
+		ShowHudGraph(client, pd);
+	}
+}
+
+int Percent(int part, int whole)
+{
+	return RoundFloat(PercentOf(part, whole));
+}
+
+float PercentOf(int part, int whole)
+{
+	return whole ? float(part) / float(whole) * 100.0 : 0.0;
+}
+
+void PadRight(char[] buffer, int maxlength, int width)
+{
+	int length = strlen(buffer);
+	while (length < width && length < maxlength - 1)
+	{
+		buffer[length++] = ' ';
+	}
+	buffer[length] = '\0';
+}
+
+void FormatStrafeExts(Strafe strafe, char[] gainExt, char[] lossExt, int maxlength)
+{
+	char value[16];
+	FormatRounded(value, sizeof(value), strafe.extGain, 2);
+	FormatEx(gainExt, maxlength, "(+%s)", value);
+	FormatRounded(value, sizeof(value), strafe.extLoss, 2);
+	FormatEx(lossExt, maxlength, "(-%s)", value);
+}
+
+// SourceMod's %f cuts digits, so this prints as C's printf does: rounded to the decimals, an exact half to the even digit, right-justified to the width, but with no minus when every digit is zero.
+int FormatRounded(char[] buffer, int maxlength, float value, int decimals, int width = 0)
+{
+	char format[16];
+	char digits[32];
+	FormatEx(format, sizeof(format), "0%%.%if", decimals + 1);
+	int last = FormatEx(digits, sizeof(digits), format, FloatAbs(value)) - 1;
+	int next = digits[last] - '0';
+	digits[last] = '\0';
+	bool exactHalf = next == 5 && FloatFraction(value * Pow(2.0, float(decimals + 1))) == 0.0;
+	if (next > 5 || next == 5 && (!exactHalf || (digits[last - 1] - '0') % 2 == 1))
+	{
+		int i = last - 1;
+		while (digits[i] == '9' || digits[i] == '.')
+		{
+			if (digits[i] == '9')
+			{
+				digits[i] = '0';
+			}
+			i--;
+		}
+		digits[i]++;
+	}
+	int start = digits[0] == '0' ? 1 : 0;
+	bool negative;
+	for (int i = start; i < last && value < 0.0; i++)
+	{
+		negative = negative || digits[i] > '0';
+	}
+	int pad;
+	while (pad < width - (last - start) - view_as<int>(negative))
+	{
+		buffer[pad++] = ' ';
+	}
+	return pad + FormatEx(buffer[pad], maxlength - pad, "%s%s", negative ? "-" : "", digits[start]);
+}
+
+// A strafe whose calls can't gain speed, such as one with no calls, has no best gain to compare with.
+void FormatGainEff(float gain, float maxGain, char[] buffer, int maxlength)
+{
+	if (maxGain > 0.0)
+	{
+		FormatEx(buffer, maxlength, "%i%%", RoundFloat(gain / maxGain * 100.0));
+	}
+	else
+	{
+		strcopy(buffer, maxlength, "N/A");
+	}
+}
+
+void FormatOffset(PlayerData pd, char[] buffer, int maxlength)
+{
+	FormatRounded(buffer, maxlength, pd.landPos[2] - pd.jumpPos[2], 2);
+	if (buffer[0] != '-')
+	{
+		Format(buffer, maxlength, "+%s", buffer);
+	}
+}
+
+void FormatDeviation(PlayerData pd, char[] buffer, int maxlength)
+{
+	float signedDeviation = GetSignedDeviation(pd);
+	FormatRounded(buffer, maxlength, FloatAbs(signedDeviation), 1);
+	if (!StrEqual(buffer, "0.0"))
+	{
+		StrCat(buffer, maxlength, signedDeviation > 0.0 ? " L" : " R");
+	}
+}
+
+char GetButtonLetter(int button)
+{
+	switch (button)
+	{
+		case IN_BACK:
+		{
+			return 'S';
+		}
+		case IN_MOVELEFT:
+		{
+			return 'A';
+		}
+		case IN_MOVERIGHT:
+		{
+			return 'D';
+		}
+	}
+	return 'W';
+}
+
+bool HasRelease(PlayerData pd)
+{
+	return pd.jumpType == JUMPTYPE_LJ || pd.jumpType == JUMPTYPE_LAJ || pd.jumpType == JUMPTYPE_WJ;
+}
+
+bool HasTick(PlayerData pd)
+{
+	return pd.jumpType == JUMPTYPE_BH || pd.jumpType == JUMPTYPE_CBH || pd.jumpType == JUMPTYPE_WJ;
+}
+
+void FormatConsoleHeader(PlayerData pd, char[] buffer, int maxlength)
+{
+	char segments[5][32];
+	int count;
+	if (pd.jumpDir != JUMPDIR_FORWARDS)
+	{
+		strcopy(segments[count++], sizeof(segments[]), g_jumpDirString[pd.jumpDir]);
+	}
+	if (HasBlock(pd))
+	{
+		FormatEx(segments[count++], sizeof(segments[]), "%i Block", RoundFloat(pd.jumpBlockDist));
+	}
+	if (HasEdge(pd))
+	{
+		FormatRounded(segments[count], sizeof(segments[]), pd.jumpEdge, 2);
+		StrCat(segments[count++], sizeof(segments[]), " Edge");
+	}
+	if (pd.jumpLandEdge >= 0.0 && pd.jumpLandEdge < MAX_EDGE)
+	{
+		FormatRounded(segments[count], sizeof(segments[]), pd.jumpLandEdge, 2);
+		StrCat(segments[count++], sizeof(segments[]), " Landing Edge");
+	}
+	else if (HasMiss(pd))
+	{
+		FormatRounded(segments[count], sizeof(segments[]), -pd.jumpLandEdge, 2);
+		StrCat(segments[count++], sizeof(segments[]), " Miss");
+	}
+	char brackets[128];
+	if (count)
+	{
+		ImplodeStrings(segments, count, " | ", brackets, sizeof(brackets));
+		Format(brackets, sizeof(brackets), " [%s]", brackets);
+	}
+
+	char release[32];
+	if (HasRelease(pd))
+	{
+		if (pd.jumpRelease == RELEASE_HELD)
+		{
+			strcopy(release, sizeof(release), " | No Release");
+		}
+		else if (pd.jumpRelease == RELEASE_NO_KEY)
+		{
+			FormatEx(release, sizeof(release), " | No %c", GetButtonLetter(pd.forwardButton));
+		}
+		else
+		{
+			FormatEx(release, sizeof(release), " | %s%i Release", pd.jumpRelease > 0 ? "+" : "", pd.jumpRelease);
+		}
+	}
+	char extras[64];
+	if (HasTick(pd))
+	{
+		if (pd.prespeedFog == 1)
+		{
+			strcopy(extras, sizeof(extras), " | ✓ Tick");
+		}
+		else
+		{
+			FormatEx(extras, sizeof(extras), " | +%i Tick", pd.prespeedFog - 1);
+		}
+	}
+	if (pd.prespeedStamina != 0.0)
+	{
+		char stamina[16];
+		FormatRounded(stamina, sizeof(stamina), pd.prespeedStamina, 1);
+		Format(extras, sizeof(extras), "%s | %s Stamina", extras, stamina);
+	}
+
+	char gainEff[16];
+	FormatGainEff(pd.jumpTotals.gain, pd.jumpTotals.maxGain, gainEff, sizeof(gainEff));
+	float tickInterval = GetTickInterval();
+	char distance[16];
+	char sync[16];
+	char pre[16];
+	char max[16];
+	char height[16];
+	char airpath[16];
+	char deviation[16];
+	char airtime[16];
+	char offset[16];
+	char crouchedEnd[16];
+	char crouched[16];
+	char jumpoffAngle[16];
+	FormatRounded(distance, sizeof(distance), pd.jumpDistance, 4);
+	FormatRounded(sync, sizeof(sync), PercentOf(pd.jumpTotals.sync, pd.jumpTotals.calls), 1);
+	FormatRounded(pre, sizeof(pre), pd.jumpPrespeed, 2);
+	FormatRounded(max, sizeof(max), pd.jumpMaxspeed, 2);
+	FormatRounded(height, sizeof(height), pd.jumpHeight, 2);
+	FormatRounded(airpath, sizeof(airpath), pd.jumpAirpath, 3);
+	FormatDeviation(pd, deviation, sizeof(deviation));
+	FormatRounded(airtime, sizeof(airtime), pd.jumpAirtime * tickInterval, 4);
+	FormatOffset(pd, offset, sizeof(offset));
+	FormatRounded(crouchedEnd, sizeof(crouchedEnd), pd.jumpDuckEnd * tickInterval, 2);
+	FormatRounded(crouched, sizeof(crouched), pd.jumpDuck * tickInterval, 2);
+	FormatRounded(jumpoffAngle, sizeof(jumpoffAngle), pd.jumpJumpoffAngle, 3);
+
+	FormatEx(buffer, maxlength, "\n"...CONSOLE_PREFIX..." %s%s: %s%s\n"...\
+		"%i %s | %s%% Sync | %s Pre | %s Max | %i%% BA | %i%% OL | %i%% DA | %s Height%s%s\n"...\
+		"%s GainEff | %s Airpath | %s Deviation | %s Airtime | %s Offset | %s/%s Crouched | %s Jumpoff Angle",
+		pd.failedJump ? "FAILED " : "",
+		g_jumpTypes[pd.jumpType],
+		distance,
+		brackets,
+
+		pd.strafeCount,
+		pd.strafeCount == 1 ? "Strafe" : "Strafes",
+		sync,
+		pre,
+		max,
+		Percent(pd.jumpTotals.badAngles, pd.jumpTotals.calls),
+		Percent(pd.jumpTotals.overlap, pd.jumpTotals.calls),
+		Percent(pd.jumpTotals.deadair, pd.jumpTotals.calls),
+		height,
+		release,
+		extras,
+
+		gainEff,
+		airpath,
+		deviation,
+		airtime,
+		offset,
+		crouchedEnd,
+		crouched,
+		jumpoffAngle
+	);
+}
+
+bool HasBlock(PlayerData pd)
+{
+	return GCIsFloatInRange(pd.jumpBlockDist,
+		g_jumpRange[pd.jumpType][0].FloatValue,
+		g_jumpRange[pd.jumpType][1].FloatValue);
+}
+
+bool HasEdge(PlayerData pd)
+{
+	return pd.jumpEdge >= 0.0 && pd.jumpEdge < MAX_EDGE;
+}
+
+bool HasMiss(PlayerData pd)
+{
+	return pd.jumpLandEdge < 0.0 && pd.jumpLandEdge > -MAX_EDGE;
+}
+
+void FormatChatStats(int client, PlayerData pd)
+{
+	char color[8] = "{l}";
+	if (pd.failedJump)
+	{
+		strcopy(color, sizeof(color), "{g}");
+	}
+
+	char release[32];
+	// RELEASE_HELD counts as more than 10 ticks late, and RELEASE_NO_KEY as more than 20 early.
+	if (HasRelease(pd) && pd.jumpRelease >= -20)
+	{
+		char key = GetButtonLetter(pd.forwardButton);
+		if (pd.jumpRelease > 10)
+		{
+			FormatEx(release, sizeof(release), " | {r}✗ {g}%c", key);
+		}
+		else if (pd.jumpRelease > 0)
+		{
+			FormatEx(release, sizeof(release), " | {r}+%i {g}%c", pd.jumpRelease, key);
+		}
+		else if (pd.jumpRelease == 0)
+		{
+			FormatEx(release, sizeof(release), " | {gr}✓ {g}%c", key);
+		}
+		else
+		{
+			FormatEx(release, sizeof(release), " | {sb}%i {g}%c", pd.jumpRelease, key);
+		}
+	}
+	char edge[32];
+	if (HasEdge(pd))
+	{
+		char value[16];
+		FormatRounded(value, sizeof(value), pd.jumpEdge, 2);
+		FormatEx(edge, sizeof(edge), " | {ol}%s {g}Edge", value);
+	}
+	char tick[32];
+	if (HasTick(pd))
+	{
+		if (pd.prespeedFog == 1)
+		{
+			strcopy(tick, sizeof(tick), " | {gr}✓ {g}Tick");
+		}
+		else
+		{
+			FormatEx(tick, sizeof(tick), " | {r}+%i {g}Tick", pd.prespeedFog - 1);
+		}
+	}
+
+	char distance[16];
+	// Cut off, never rounded up, as SourceMod's %f prints it.
+	FormatEx(distance, sizeof(distance), "%.1f", pd.jumpDistance);
+	ClientAndSpecsPrintChat(client, CHAT_PREFIX..." %s%s%s{g}: %s%s{g} | {ol}%i {g}%s | {ol}%i%% {g}Sync | {ol}%i {g}Pre | {ol}%i {g}Max%s%s%s",
+		color,
+		g_jumpTypes[pd.jumpType],
+		pd.failedJump ? "-F" : "",
+		color,
+		distance,
+		pd.strafeCount,
+		pd.strafeCount == 1 ? "Strafe" : "Strafes",
+		Percent(pd.jumpTotals.sync, pd.jumpTotals.calls),
+		RoundFloat(pd.jumpPrespeed),
+		RoundFloat(pd.jumpMaxspeed),
+		edge,
+		release,
+		tick
+	);
+
+	if (!IsSettingEnabled(client, SETTINGS_ADV_CHAT_STATS))
+	{
+		return;
+	}
+
+	char block[32];
+	if (HasBlock(pd))
+	{
+		FormatEx(block, sizeof(block), "{ol}%i {g}Block | ", RoundFloat(pd.jumpBlockDist));
+	}
+	char deviation[32];
+	if (HasBlock(pd))
+	{
+		char value[16];
+		FormatDeviation(pd, value, sizeof(value));
+		FormatEx(deviation, sizeof(deviation), " | {ol}%s {g}Dev", value);
+	}
+	char miss[32];
+	if (HasMiss(pd))
+	{
+		char value[16];
+		FormatRounded(value, sizeof(value), -pd.jumpLandEdge, 2);
+		FormatEx(miss, sizeof(miss), " | {ol}%s {g}Miss", value);
+	}
+	char gainEff[16];
+	FormatGainEff(pd.jumpTotals.gain, pd.jumpTotals.maxGain, gainEff, sizeof(gainEff));
+	char stamina[32];
+	if (pd.prespeedStamina != 0.0)
+	{
+		char value[16];
+		FormatRounded(value, sizeof(value), pd.prespeedStamina, 1);
+		FormatEx(stamina, sizeof(stamina), " | {ol}%s {g}Stamina", value);
+	}
+
+	char height[16];
+	char airtime[16];
+	char airpath[16];
+	char offset[16];
+	FormatRounded(height, sizeof(height), pd.jumpHeight, 2);
+	FormatRounded(airtime, sizeof(airtime), pd.jumpAirtime * GetTickInterval(), 3);
+	FormatRounded(airpath, sizeof(airpath), pd.jumpAirpath, 3);
+	FormatOffset(pd, offset, sizeof(offset));
+
+	ClientAndSpecsPrintChat(client, "%s{ol}%s {g}Height | {ol}%ss {g}Airtime | {ol}%s {g}GainEff | {ol}%s {g}Airpath | {ol}%i%% {g}BA | {ol}%i%% {g}OL | {ol}%i%% {g}DA%s%s | {ol}%s {g}Offset%s",
+		block,
+		height,
+		airtime,
+		gainEff,
+		airpath,
+		Percent(pd.jumpTotals.badAngles, pd.jumpTotals.calls),
+		Percent(pd.jumpTotals.overlap, pd.jumpTotals.calls),
+		Percent(pd.jumpTotals.deadair, pd.jumpTotals.calls),
+		deviation,
+		miss,
+		offset,
+		stamina
+	);
+}
+
+// Positive when the landing is left of the jump's axis.
+float GetSignedDeviation(PlayerData pd)
+{
+	float deltaX = pd.landPos[0] - pd.jumpPos[0];
+	float deltaY = pd.landPos[1] - pd.jumpPos[1];
+	if (FloatAbs(deltaX) > FloatAbs(deltaY))
+	{
+		return deltaX >= 0.0 ? deltaY : -deltaY;
+	}
+	return deltaY >= 0.0 ? -deltaX : deltaX;
+}
+
+StrafeType GetStrafeType(TickRecord tick, JumpDir jumpDir)
+{
+	bool moveLeft = !!(tick.buttons & g_jumpDirLeftButton[jumpDir]);
+	bool moveRight = !!(tick.buttons & g_jumpDirRightButton[jumpDir]);
+	bool velLeft = IsWishspeedMovingLeft(tick.forwardmove, tick.sidemove, jumpDir);
+	bool velRight = IsWishspeedMovingRight(tick.forwardmove, tick.sidemove, jumpDir);
+	if (moveLeft != moveRight && (velLeft || velRight))
+	{
+		return moveLeft ? STRAFETYPE_LEFT : STRAFETYPE_RIGHT;
+	}
+	if (moveLeft && moveRight)
+	{
+		return velLeft ? STRAFETYPE_OVERLAP_LEFT : velRight ? STRAFETYPE_OVERLAP_RIGHT : STRAFETYPE_OVERLAP;
+	}
+	if (!moveLeft && !moveRight)
+	{
+		return velLeft ? STRAFETYPE_NONE_LEFT : velRight ? STRAFETYPE_NONE_RIGHT : STRAFETYPE_NONE;
+	}
+	return STRAFETYPE_NONE;
+}
+
+bool IsLeftStrafeType(StrafeType type)
+{
+	return type == STRAFETYPE_LEFT || type == STRAFETYPE_OVERLAP_LEFT || type == STRAFETYPE_NONE_LEFT;
+}
+
+bool IsRightStrafeType(StrafeType type)
+{
+	return type == STRAFETYPE_RIGHT || type == STRAFETYPE_OVERLAP_RIGHT || type == STRAFETYPE_NONE_RIGHT;
+}
+
+// In the air the mouse rows show the next tick's turn, so the last air column has none.
+void BuildConsoleGraph(int client, PlayerData pd, char[] forwardRow, char[] keysLeft, char[] keysRight,
+	char[] mouseLeft, char[] mouseRight, int maxlength)
+{
+	int total = pd.runupTicks + GCIntMin(pd.jumpAirtime, MAX_JUMP_FRAMES);
+	int column;
+	bool prevKnown = pd.runupPrevKnown;
+	bool prevAir = pd.runupPrevAir;
+	bool prevContact = pd.runupPrevContact;
+	bool prevLadder;
+	for (int i = 0; i < total && column < maxlength - 3; i++)
+	{
+		TickRecord tick;
+		g_jumpTicks[client].GetArray(i, tick);
+		bool air = tick.call.called;
+		bool grabbed = pd.ladderTicks > 0 && i == pd.runupTicks - pd.ladderTicks;
+		if ((prevKnown && prevAir && prevContact) || grabbed)
+		{
+			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, 'v', 'v', 'v', 'v', 'v');
+		}
+		if (air && (i == pd.runupTicks || (prevKnown && (!prevAir || prevContact))))
+		{
+			// \ marks leaving the ground without a jump, and leaving a ladder counts as a jump.
+			char takeoff = tick.jumped || prevLadder ? '^' : '\\';
+			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight,
+				takeoff, takeoff, takeoff, MouseChar(tick.yawDiff > 0.0), MouseChar(tick.yawDiff < 0.0));
+		}
+
+		char forwardChar = (tick.buttons & pd.forwardButton) ? '|' : '.';
+		if (!air)
+		{
+			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, forwardChar,
+				(tick.buttons & g_jumpDirLeftButton[pd.jumpDir]) ? '|' : '.',
+				(tick.buttons & g_jumpDirRightButton[pd.jumpDir]) ? '|' : '.',
+				MouseChar(tick.yawDiff > 0.0), MouseChar(tick.yawDiff < 0.0));
+		}
+		else
+		{
+			StrafeType type = GetStrafeType(tick, pd.jumpDir);
+			StrafeType leftType = IsRightStrafeType(type) ? STRAFETYPE_NONE : type;
+			StrafeType rightType = IsLeftStrafeType(type) ? STRAFETYPE_NONE : type;
+			float nextYawDiff = 0.0;
+			if (!tick.contact && i + 1 < pd.runupTicks + pd.jumpAirtime)
+			{
+				TickRecord next;
+				g_jumpTicks[client].GetArray(i + 1, next);
+				if (next.call.called)
+				{
+					nextYawDiff = next.yawDiff;
+				}
+			}
+			SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, forwardChar,
+				g_szStrafeType[leftType][0], g_szStrafeType[rightType][0],
+				MouseChar(nextYawDiff > 0.0), MouseChar(nextYawDiff < 0.0));
+		}
+		prevKnown = true;
+		prevAir = air;
+		prevContact = tick.contact;
+		prevLadder = tick.ladder;
+	}
+	if (pd.jumpAirtime > MAX_JUMP_FRAMES)
+	{
+		SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, '>', '>', '>', '>', '>');
+	}
+	else if (prevKnown && prevAir && prevContact)
+	{
+		SetGraphColumn(column++, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, 'v', 'v', 'v', 'v', 'v');
+	}
+	forwardRow[column] = '\0';
+	keysLeft[column] = '\0';
+	keysRight[column] = '\0';
+	mouseLeft[column] = '\0';
+	mouseRight[column] = '\0';
+}
+
+char MouseChar(bool turning)
+{
+	return turning ? '|' : '.';
+}
+
+void SetGraphColumn(int column, char[] forwardRow, char[] keysLeft, char[] keysRight, char[] mouseLeft, char[] mouseRight,
+	char forwardChar, char leftChar, char rightChar, char mouseLeftChar, char mouseRightChar)
+{
+	forwardRow[column] = forwardChar;
+	keysLeft[column] = leftChar;
+	keysRight[column] = rightChar;
+	mouseLeft[column] = mouseLeftChar;
+	mouseRight[column] = mouseRightChar;
+}
+
+void ShowHudGraph(int client, PlayerData pd)
+{
+	char hudStrafeLeft[4096] = "<font color='#FFFFFF'>L: ";
+	int hslIndex = strlen(hudStrafeLeft);
+	char hudStrafeRight[4096] = "<font color='#FFFFFF'>R: ";
+	int hsrIndex = strlen(hudStrafeRight);
+	char hudMouse[4096] = "<font color='#FFFFFF'>M: ";
+	int hmIndex = strlen(hudMouse);
 
 	char mouseColours[][] = {
 		"<font color='#FFBF00'>|",
@@ -313,51 +780,14 @@ void PrintStats(int client, PlayerData pd)
 	StrafeType lastStrafeTypeLeft = STRAFETYPE_NONE_RIGHT + STRAFETYPE_NONE_RIGHT;
 	StrafeType lastStrafeTypeRight = STRAFETYPE_NONE_RIGHT + STRAFETYPE_NONE_RIGHT;
 	int lastMouseIndex = 9999;
-	for (int i = 0; i < pd.jumpAirtime && i < MAX_JUMP_FRAMES; i++)
+	int airTicks = GCIntMin(pd.jumpAirtime, MAX_JUMP_FRAMES);
+	for (int i = 0; i < airTicks; i++)
 	{
-		StrafeType strafeTypeLeft = pd.strafeGraph[i];
-		StrafeType strafeTypeRight = pd.strafeGraph[i];
-
-		if (strafeTypeLeft == STRAFETYPE_RIGHT
-			|| strafeTypeLeft == STRAFETYPE_NONE_RIGHT
-			|| strafeTypeLeft == STRAFETYPE_OVERLAP_RIGHT)
-		{
-			strafeTypeLeft = STRAFETYPE_NONE;
-		}
-
-		if (strafeTypeRight == STRAFETYPE_LEFT
-			|| strafeTypeRight == STRAFETYPE_NONE_LEFT
-			|| strafeTypeRight == STRAFETYPE_OVERLAP_LEFT)
-		{
-			strafeTypeRight = STRAFETYPE_NONE;
-		}
-
-		slIndex += strcopy(strafeLeft[slIndex], sizeof(strafeLeft) - slIndex, g_szStrafeType[strafeTypeLeft]);
-		srIndex += strcopy(strafeRight[srIndex], sizeof(strafeRight) - srIndex, g_szStrafeType[strafeTypeRight]);
-
-		char mouseChar[] = "█";
-		if (pd.mouseGraph[i] == 0.0)
-		{
-			mouseLeft[mlIndex++] = '.';
-			mouseRight[mrIndex++] = '.';
-		}
-		else if (pd.mouseGraph[i] < 0.0)
-		{
-			mouseLeft[mlIndex++] = '.';
-			mrIndex += strcopy(mouseRight[mrIndex], sizeof(mouseRight) - mrIndex, mouseChar);
-		}
-		else if (pd.mouseGraph[i] > 0.0)
-		{
-			mlIndex += strcopy(mouseLeft[mlIndex], sizeof(mouseLeft) - mlIndex, mouseChar);
-			mouseRight[mrIndex++] = '.';
-		}
-
-		if (i == 0)
-		{
-			hslIndex += strcopy(hudStrafeLeft, sizeof(hudStrafeLeft), "<font color='#FFFFFF'>L: ");
-			hsrIndex += strcopy(hudStrafeRight, sizeof(hudStrafeRight), "<font color='#FFFFFF'>R: ");
-			hmIndex += strcopy(hudMouse, sizeof(hudMouse), "<font color='#FFFFFF'>M: ");
-		}
+		TickRecord tick;
+		g_jumpTicks[client].GetArray(pd.runupTicks + i, tick);
+		StrafeType strafeType = GetStrafeType(tick, pd.jumpDir);
+		StrafeType strafeTypeLeft = IsRightStrafeType(strafeType) ? STRAFETYPE_NONE : strafeType;
+		StrafeType strafeTypeRight = IsLeftStrafeType(strafeType) ? STRAFETYPE_NONE : strafeType;
 
 		if (lastStrafeTypeLeft != strafeTypeLeft)
 		{
@@ -377,7 +807,17 @@ void PrintStats(int client, PlayerData pd)
 			hudStrafeRight[hsrIndex++] = '|';
 		}
 
-		int mouseIndex = FloatSign(pd.mouseGraph[i]) + 1;
+		float nextYawDiff = 0.0;
+		if (!tick.contact && i + 1 < pd.jumpAirtime)
+		{
+			TickRecord next;
+			g_jumpTicks[client].GetArray(pd.runupTicks + i + 1, next);
+			if (next.call.called)
+			{
+				nextYawDiff = next.yawDiff;
+			}
+		}
+		int mouseIndex = FloatSign(nextYawDiff) + 1;
 		if (mouseIndex != lastMouseIndex)
 		{
 			hmIndex += strcopy(hudMouse[hmIndex], sizeof(hudMouse) - hmIndex, mouseColours[mouseIndex]);
@@ -391,26 +831,20 @@ void PrintStats(int client, PlayerData pd)
 		lastStrafeTypeRight = strafeTypeRight;
 		lastMouseIndex = mouseIndex;
 	}
-
-	mouseLeft[mlIndex] = '\0';
-	mouseRight[mrIndex] = '\0';
+	if (pd.jumpAirtime > MAX_JUMP_FRAMES)
+	{
+		hslIndex += strcopy(hudStrafeLeft[hslIndex], sizeof(hudStrafeLeft) - hslIndex, "<font color='#FFFFFF'>...");
+		hsrIndex += strcopy(hudStrafeRight[hsrIndex], sizeof(hudStrafeRight) - hsrIndex, "<font color='#FFFFFF'>...");
+		hmIndex += strcopy(hudMouse[hmIndex], sizeof(hudMouse) - hmIndex, "<font color='#FFFFFF'>...");
+	}
 	hudStrafeLeft[hslIndex] = '\0';
 	hudStrafeRight[hsrIndex] = '\0';
 	hudMouse[hmIndex] = '\0';
 
-	bool showHudGraph = IsSettingEnabled(client, SETTINGS_SHOW_HUD_GRAPH);
-	if (showHudGraph)
-	{
-		// worst case scenario is roughly 11000 characters :D
-		char strafeGraph[11000];
-		FormatEx(strafeGraph, sizeof(strafeGraph), "<u><span class='fontSize-s'>%s<br>%s<br>%s", hudStrafeLeft, hudStrafeRight, hudMouse);
+	// worst case scenario is roughly 11000 characters :D
+	char strafeGraph[11000];
+	FormatEx(strafeGraph, sizeof(strafeGraph), "<u><span class='fontSize-s'>%s<br>%s<br>%s", hudStrafeLeft, hudStrafeRight, hudMouse);
 
-		// TODO: sometimes just after a previous panel has faded out a new panel can't be shown, fix!
-		ShowPanel(client, 3, strafeGraph);
-	}
-	if (!IsSettingEnabled(client, SETTINGS_DISABLE_STRAFE_GRAPH))
-	{
-		ClientAndSpecsPrintConsole(client, "\nStrafe keys:\nL: %s\nR: %s", strafeLeft, strafeRight);
-		ClientAndSpecsPrintConsole(client, "Mouse movement:\nL: %s\nR: %s\n\n", mouseLeft, mouseRight);
-	}
+	// TODO: sometimes just after a previous panel has faded out a new panel can't be shown, fix!
+	ShowPanel(client, 3, strafeGraph);
 }
