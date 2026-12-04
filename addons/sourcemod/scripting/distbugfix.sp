@@ -199,11 +199,6 @@ public void OnClientCookiesCached(int client)
 public void Event_PlayerJump(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if (!IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
-	{
-		return;
-	}
-	
 	if (GCIsValidClient(client, true))
 	{
 		bool duckbhop = !!(g_pd[client].flags & FL_DUCKING);
@@ -253,8 +248,6 @@ public Action Command_Distbugversion(int client, int args)
 public Action Command_Distbug(int client, int args)
 {
 	ToggleSetting(client, SETTINGS_DISTBUG_ENABLED);
-	// Tracking pauses while distbug is off, so a jump spanning the toggle has gaps.
-	ResetJump(g_pd[client]);
 	CPrintToChat(client, "%s Distbug has been %s", CHAT_PREFIX,
 		IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED) ? "enabled." : "disabled.");
 	
@@ -338,11 +331,6 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		return Plugin_Continue;
 	}
 	
-	if (!IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
-	{
-		return Plugin_Continue;
-	}
-	
 	g_pd[client].lastSidemove    = g_pd[client].sidemove;
 	g_pd[client].lastForwardmove = g_pd[client].forwardmove;
 	g_pd[client].sidemove    = vel[1];
@@ -394,41 +382,38 @@ public void PlayerPostThink(int client)
 	}
 	
 	// LJ stuff
-	if (IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
+	if (g_pd[client].framesInAir == 1)
 	{
-		if (g_pd[client].framesInAir == 1)
+		if (!GCVectorsEqual(g_pd[client].lastGroundPos, g_pd[client].lastPosition))
 		{
-			if (!GCVectorsEqual(g_pd[client].lastGroundPos, g_pd[client].lastPosition))
-			{
-				g_pd[client].lastGroundPos = g_pd[client].lastPosition;
-				g_pd[client].lastGroundPosWalkedOff = true;
-			}
+			g_pd[client].lastGroundPos = g_pd[client].lastPosition;
+			g_pd[client].lastGroundPosWalkedOff = true;
 		}
-		
-		bool forwardReleased = (g_pd[client].lastButtons & g_jumpDirForwardButton[g_pd[client].jumpDir])
-			&& !(g_pd[client].buttons & g_jumpDirForwardButton[g_pd[client].jumpDir]);
-		if (forwardReleased)
-		{
-			g_pd[client].fwdReleaseFrame = g_pd[client].tickCount;
-		}
-		
-		if (!g_pd[client].trackingJump
-			&& g_pd[client].movetype == MOVETYPE_WALK
-			&& g_pd[client].lastMovetype == MOVETYPE_LADDER)
-		{
-			OnPlayerJumped(client, g_pd[client], JUMPTYPE_LAJ);
-		}
-		
-		if (g_pd[client].framesOnGround == 1)
-		{
-			TrackJump(client, g_pd[client], g_failstatPD[client]);
-			OnPlayerLanded(client, g_pd[client], g_failstatPD[client]);
-		}
-		
-		if (g_pd[client].trackingJump)
-		{
-			TrackJump(client, g_pd[client], g_failstatPD[client]);
-		}
+	}
+
+	bool forwardReleased = (g_pd[client].lastButtons & g_jumpDirForwardButton[g_pd[client].jumpDir])
+		&& !(g_pd[client].buttons & g_jumpDirForwardButton[g_pd[client].jumpDir]);
+	if (forwardReleased)
+	{
+		g_pd[client].fwdReleaseFrame = g_pd[client].tickCount;
+	}
+
+	if (!g_pd[client].trackingJump
+		&& g_pd[client].movetype == MOVETYPE_WALK
+		&& g_pd[client].lastMovetype == MOVETYPE_LADDER)
+	{
+		OnPlayerJumped(client, g_pd[client], JUMPTYPE_LAJ);
+	}
+
+	if (g_pd[client].framesOnGround == 1)
+	{
+		TrackJump(client, g_pd[client], g_failstatPD[client]);
+		OnPlayerLanded(client, g_pd[client], g_failstatPD[client]);
+	}
+
+	if (g_pd[client].trackingJump)
+	{
+		TrackJump(client, g_pd[client], g_failstatPD[client]);
 	}
 	g_pd[client].tickCount++;
 	
@@ -859,7 +844,7 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 
 void OnPlayerFailstat(int client, PlayerData pd)
 {
-	if (!pd.jumpGotFailstats)
+	if (!pd.jumpGotFailstats || !IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
 	{
 		ResetJump(pd);
 		return;
@@ -1012,7 +997,14 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 		ResetJump(pd);
 		return;
 	}
-	
+
+	// Everything below only feeds the report.
+	if (!IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
+	{
+		ResetJump(pd);
+		return;
+	}
+
 	if (pd.jumpType != JUMPTYPE_LAJ)
 	{
 		float roughOffset = pd.position[2] - pd.jumpPos[2];
@@ -1093,7 +1085,6 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 		g_jumpRange[pd.jumpType][1].FloatValue))
 	{
 		FinishTrackingJump(client, pd);
-		
 		PrintStats(client, pd);
 	}
 	else
