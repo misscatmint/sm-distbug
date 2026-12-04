@@ -1178,7 +1178,7 @@ void FinishTrackingJump(int client, PlayerData pd)
 		tempPos[blockAxis] += (jumpOrigin[blockAxis] - landOrigin[blockAxis]) / 2.0;
 		
 		float jumpEdge[3];
-		GCTraceBlock(tempPos, jumpOrigin, jumpEdge);
+		bool edge = GCTraceBlock(tempPos, jumpOrigin, jumpEdge);
 		
 		tempPos = jumpOrigin;
 		tempPos[blockAxis] += (landOrigin[blockAxis] - jumpOrigin[blockAxis]) / 2.0;
@@ -1187,13 +1187,13 @@ void FinishTrackingJump(int client, PlayerData pd)
 		float landEdge[3];
 		block = GCTraceBlock(tempPos, landOrigin, landEdge);
 		
-		if (block)
+		if (edge && block)
 		{
 			pd.jumpBlockDist = (FloatAbs(landEdge[blockAxis] - jumpEdge[blockAxis]) + 32.0);
 			pd.jumpLandEdge = ((landEdge[blockAxis] - pd.landPos[blockAxis]) * float(blockDir));
 		}
 		
-		if (jumpEdge[blockAxis] - tempPos[blockAxis] != 0.0)
+		if (edge && jumpEdge[blockAxis] - tempPos[blockAxis] != 0.0)
 		{
 			pd.jumpEdge = FloatAbs(jumpOrigin[blockAxis] - jumpEdge[blockAxis]);
 		}
