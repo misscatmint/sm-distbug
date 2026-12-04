@@ -73,6 +73,21 @@ enum JumpBeamColour
 	JUMPBEAM_DUCK,    // duck key down
 };
 
+// One CGameMovement::AirAccelerate call, as the engine ran it.
+enum struct AACall
+{
+	bool called;
+	float velocityPre[3];
+	float wishdir[3];
+	float wishspeed;
+	float accel;
+	float velocityPost[3];
+	float surfaceFriction;
+	float airMaxWishspeed;
+	float maxspeed;
+	float currentYaw;
+}
+
 enum struct PlayerData
 {
 	int tickCount;
@@ -158,6 +173,9 @@ enum struct PlayerData
 	float jumpBeamX[MAX_JUMP_FRAMES];
 	float jumpBeamY[MAX_JUMP_FRAMES];
 	JumpBeamColour jumpBeamColour[MAX_JUMP_FRAMES];
+
+	AACall tickCall; // this tick's call, if any
+	AACall aaCalls[MAX_JUMP_FRAMES];
 }
 
 /**

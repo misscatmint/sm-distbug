@@ -1,0 +1,50 @@
+"Games"
+{
+	"csgo"
+	{
+		"Keys"
+		{
+			"CGameMovement::player"				"4"
+			"CGameMovement::mv"					"8"
+			"CMoveData::m_flMaxSpeed"			"56"
+			"CMoveData::m_vecVelocity"			"64"
+			// Relative to the m_ubEFNoInterpParity netprop and subtracted from it.
+			"CBasePlayer::m_surfaceFriction"			"8"
+		}
+		// DHooks shares these names across every plugin's gamedata.
+		"Functions"
+		{
+			"distbugfix::CGameMovement::AirAccelerate"
+			{
+				"signature" "CGameMovement::AirAccelerate"
+				"callconv"  "thiscall"
+				"this"      "address"
+				"return"    "void"
+				"arguments"
+				{
+					"wishdir"
+					{
+						"type"	"vectorptr"
+					}
+					"wishspeed"
+					{
+						"type"	"float"
+					}
+					"accel"
+					{
+						"type"	"float"
+					}
+				}
+			}
+		}
+		"Signatures"
+		{
+			"CGameMovement::AirAccelerate"
+			{
+				"library" 	"server"
+				"windows" 	"\x55\x8B\xEC\x83\xEC\x2A\x56\x57\x8B\xF9\x89\x2A\x2A\x8B\x77\x2A\x85\xF6\x2A\x2A\x8B\x06\x8B\xCE\x8B"
+				"linux"		"\x55\x89\xE5\x57\x56\x53\x83\xEC\x4C\x8B\x75\x08\x8B\x7D\x0C\x8B\x5E\x04"
+			}
+		}
+	}
+}

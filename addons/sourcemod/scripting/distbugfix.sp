@@ -3,6 +3,7 @@
 #include <sdktools>
 #include <sdkhooks>
 #include <clientprefs>
+#include <dhooks>
 #include <colors>
 
 #pragma newdecls required
@@ -105,6 +106,7 @@ ConVar g_maxvelocity;
 ConVar g_jumpRange[JumpType][2];
 
 #include "distbugfix/clientprefs.sp"
+#include "distbugfix/airaccelerate.sp"
 #include "distbugfix/report.sp"
 
 public Plugin myinfo =
@@ -160,6 +162,7 @@ public void OnPluginStart()
 	HookEvent("player_jump", Event_PlayerJump);
 	
 	OnPluginStart_Clientprefs();
+	OnPluginStart_AirAccelerate();
 	if (g_lateLoad)
 	{
 		for (int client = 1; client <= MaxClients; client++)
@@ -419,6 +422,7 @@ public void PlayerPostThink(int client)
 	{
 		TrackJump(client, g_pd[client], g_failstatPD[client]);
 	}
+	g_pd[client].tickCall.called = false;
 	g_pd[client].tickCount++;
 	
 	
@@ -567,6 +571,7 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 	int beamIndex = pd.jumpAirtime;
 	if (beamIndex < MAX_JUMP_FRAMES)
 	{
+		pd.aaCalls[beamIndex] = pd.tickCall;
 		pd.jumpBeamX[beamIndex] = pd.position[0];
 		pd.jumpBeamY[beamIndex] = pd.position[1];
 		pd.jumpBeamColour[beamIndex] = JUMPBEAM_NEUTRAL;
