@@ -21,6 +21,7 @@ stock void DEBUG_CONSOLE(any ...) {}
 
 #include <gamechaos>
 #include <distbugfix>
+#include <distbugfix/gokz>
 
 char g_jumpTypes[JumpType][] = {
 	"NONE",
@@ -33,6 +34,8 @@ char g_jumpTypes[JumpType][] = {
 	"DBH",
 	"LAH",
 	"JB",
+	"LBH",
+	"LWJ",
 	"FL",
 };
 
@@ -72,6 +75,8 @@ stock bool g_jumpTypePrintable[JumpType] = {
 	true, // drop bunnyhop
 	true, // ladderhop
 	true, // jumpbug
+	true, // lowpre bunnyhop
+	true, // lowpre weirdjump
 	true, // fall
 };
 
@@ -122,6 +127,7 @@ ConVar g_jumpRange[JumpType][2];
 #include "distbugfix/airaccelerate.sp"
 #include "distbugfix/teleport.sp"
 #include "distbugfix/report.sp"
+#include "distbugfix/gokz.sp"
 
 public Plugin myinfo =
 {
@@ -135,6 +141,8 @@ public Plugin myinfo =
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
 	g_lateLoad = late;
+	MarkNativeAsOptional("GOKZ_GetOption");
+	MarkNativeAsOptional("GOKZ_GetHitPerf");
 	
 	return APLRes_Success;
 }
@@ -174,6 +182,8 @@ public void OnPluginStart()
 		g_jumpRange[JUMPTYPE_JB][i] = g_jumpRange[JUMPTYPE_BH][i];
 		g_jumpRange[JUMPTYPE_LAH][i] = g_jumpRange[JUMPTYPE_LAJ][i];
 		g_jumpRange[JUMPTYPE_LAG][i] = g_jumpRange[JUMPTYPE_LAJ][i];
+		g_jumpRange[JUMPTYPE_LBH][i] = g_jumpRange[JUMPTYPE_BH][i];
+		g_jumpRange[JUMPTYPE_LWJ][i] = g_jumpRange[JUMPTYPE_WJ][i];
 		g_jumpRange[JUMPTYPE_FALL][i] = g_jumpRange[JUMPTYPE_WJ][i];
 	}
 	
@@ -210,6 +220,7 @@ public void OnPluginStart()
 public void OnMapStart()
 {
 	g_beamSprite = PrecacheModel("materials/sprites/laserbeam.vmt");
+	OnMapStart_GOKZ();
 }
 
 public void OnClientConnected(int client)
@@ -401,7 +412,8 @@ public Action CommandHelp(int client, int args)
 		"               started on\n" ...\
 		"Release        ticks from takeoff to letting go of the forward key (- early, + late,\n" ...\
 		"               ✗ more than 10 late)\n" ...\
-		"Tick           ✓ jumped on the first tick after landing, +N that many ticks later\n" ...\
+		"Tick           ✓ jumped on the first tick after landing, +N that many ticks later,\n" ...\
+		"               (perf) or green in chat when your mode still counted a perf\n" ...\
 		"Attached       seconds from grabbing the ladder to leaving it, up to 10 (LAJ, LAG)\n" ...\
 		"Grab           ticks from your jump to grabbing the ladder on a LAG (+ grabbed\n" ...\
 		"               after jumping, within 10, ✓ same tick, - jumped after grabbing)");
@@ -1313,6 +1325,7 @@ void SetTakeoff(int client, PlayerData pd, const float origin[3], const float ve
 	pd.jumpGroundZ = pd.jumpPos[2];
 	pd.takeoffZ = pd.jumpPos[2];
 	pd.jumpPrespeed = GCGetVectorLength2D(velocity);
+	pd.jumpType = GetModeJumpType(client, pd);
 }
 
 // A jump that never moved through the air, such as stepping off a ladder onto the ground, is no jump.

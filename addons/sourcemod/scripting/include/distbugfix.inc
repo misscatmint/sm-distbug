@@ -61,6 +61,8 @@ enum JumpType
 	JUMPTYPE_DBH, // drop bunnyhop
 	JUMPTYPE_LAH, // ladderhop
 	JUMPTYPE_JB,  // jumpbug
+	JUMPTYPE_LBH, // lowpre bunnyhop, KZT only
+	JUMPTYPE_LWJ, // lowpre weirdjump, KZT only
 	JUMPTYPE_FALL, // walk-off
 };
 

@@ -109,7 +109,7 @@ void PrintStats(int client, PlayerData pd)
 	}
 
 	char consoleStats[1024];
-	FormatConsoleHeader(pd, consoleStats, sizeof(consoleStats));
+	FormatConsoleHeader(client, pd, consoleStats, sizeof(consoleStats));
 	FormatChatStats(client, pd);
 	ClientAndSpecsPrintConsole(client, "%s", consoleStats);
 
@@ -376,16 +376,17 @@ char GetButtonLetter(int button)
 
 bool HasRelease(PlayerData pd)
 {
-	return pd.jumpType == JUMPTYPE_LJ || IsLadderJump(pd.jumpType) || pd.jumpType == JUMPTYPE_WJ;
+	return pd.jumpType == JUMPTYPE_LJ || IsLadderJump(pd.jumpType) || pd.jumpType == JUMPTYPE_WJ
+		|| pd.jumpType == JUMPTYPE_LWJ;
 }
 
 bool HasTick(PlayerData pd)
 {
 	return pd.jumpType == JUMPTYPE_BH || pd.jumpType == JUMPTYPE_MBH || pd.jumpType == JUMPTYPE_DBH
-		|| pd.jumpType == JUMPTYPE_WJ;
+		|| pd.jumpType == JUMPTYPE_WJ || pd.jumpType == JUMPTYPE_LBH || pd.jumpType == JUMPTYPE_LWJ;
 }
 
-void FormatConsoleHeader(PlayerData pd, char[] buffer, int maxlength)
+void FormatConsoleHeader(int client, PlayerData pd, char[] buffer, int maxlength)
 {
 	char segments[5][32];
 	int count;
@@ -452,7 +453,7 @@ void FormatConsoleHeader(PlayerData pd, char[] buffer, int maxlength)
 		}
 		else
 		{
-			FormatEx(extras, sizeof(extras), " | +%i Tick", pd.prespeedFog - 1);
+			FormatEx(extras, sizeof(extras), " | +%i Tick%s", pd.prespeedFog - 1, DidModeCountPerf(client) ? " (perf)" : "");
 		}
 	}
 	if (pd.prespeedStamina != 0.0)
@@ -546,12 +547,8 @@ bool DoesJumpCount(PlayerData pd)
 
 void FormatChatStats(int client, PlayerData pd)
 {
-	char color[8] = "{l}";
-	// A LAG has no fair distance tiers, so it stays grey.
-	if (!DoesJumpCount(pd) || pd.jumpType == JUMPTYPE_LAG)
-	{
-		strcopy(color, sizeof(color), "{g}");
-	}
+	char color[8];
+	GetJumpColour(client, pd, color, sizeof(color));
 
 	char release[32];
 	// RELEASE_HELD counts as more than 10 ticks late, and RELEASE_NO_KEY as more than 20 early.
@@ -591,7 +588,7 @@ void FormatChatStats(int client, PlayerData pd)
 		}
 		else
 		{
-			FormatEx(tick, sizeof(tick), " | {r}+%i {g}Tick", pd.prespeedFog - 1);
+			FormatEx(tick, sizeof(tick), " | %s+%i {g}Tick", DidModeCountPerf(client) ? "{gr}" : "{r}", pd.prespeedFog - 1);
 		}
 	}
 
