@@ -827,19 +827,19 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		pd.mouseGraph[yawIndex] = yawDiff;
 	}
 	// check for failstat after jump tracking is done
-	float duckedPos[3];
-	duckedPos = pd.position;
-	if (!(pd.flags & FL_DUCKING))
+	// A landing tick has no falling speed to interpolate the crossing from.
+	if (!(pd.flags & FL_ONGROUND))
 	{
-		duckedPos[2] += 9.0;
-	}
-	
-	// only save failed jump if we're at the fail threshold
-	if ((pd.position[2] < pd.jumpPos[2])
-		&& (pd.position[2] > pd.jumpPos[2] + (pd.velocity[2] * frametime)))
-	{
-		pd.jumpGotFailstats = true;
-		failstatPD = pd;
+		if (pd.position[2] >= pd.jumpPos[2])
+		{
+			// A duck can lift the feet back to the block level after dropping below it.
+			pd.jumpGotFailstats = false;
+		}
+		else if (!pd.jumpGotFailstats)
+		{
+			pd.jumpGotFailstats = true;
+			failstatPD = pd;
+		}
 	}
 	
 	// airpath.
