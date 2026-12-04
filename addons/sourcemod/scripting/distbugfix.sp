@@ -590,8 +590,7 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		return;
 	}
 	
-	if (pd.movetype != MOVETYPE_WALK
-		&& pd.movetype != MOVETYPE_LADDER)
+	if (pd.movetype != MOVETYPE_WALK)
 	{
 		ResetJump(pd);
 	}
