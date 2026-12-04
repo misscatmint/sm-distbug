@@ -237,7 +237,9 @@ public void Event_PlayerJump(Event event, const char[] name, bool dontBroadcast)
 			OnPlayerJumped(client, g_pd[client], jumpType);
 		}
 		
-		g_pd[client].lastGroundPos = g_pd[client].lastPosition;
+		// This tick's PostThink reads this position as lastPosition, so the
+		// jump doesn't count as a walk-off there.
+		g_pd[client].lastGroundPos = g_pd[client].position;
 		g_pd[client].lastGroundPosWalkedOff = false;
 	}
 }
