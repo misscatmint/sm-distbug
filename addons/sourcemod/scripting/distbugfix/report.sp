@@ -776,17 +776,28 @@ void ShowHudGraph(int client, PlayerData pd)
 	int hsrIndex;
 	char hudMouse[4096];
 	int hmIndex;
+	char hudSpeed[4096];
+	int hsIndex;
 
 	char mouseColours[][] = {
 		"<font color='#FFBF00'>|",
 		"<font color='#000000'>|",
 		"<font color='#003FFF'>|"
 	};
+	char speedMarks[] = "=-+*.";
+	char speedColours[][] = {
+		"<font color='#40FFA0'>|",
+		"<font color='#FFFF40'>|",
+		"<font color='#A060FF'>|",
+		"<font color='#606060'>|",
+		"<font color='#000000'>|"
+	};
 
 	// nonsensical default values, so that the first comparison check fails
 	StrafeType lastStrafeTypeLeft = STRAFETYPE_NONE_RIGHT + STRAFETYPE_NONE_RIGHT;
 	StrafeType lastStrafeTypeRight = STRAFETYPE_NONE_RIGHT + STRAFETYPE_NONE_RIGHT;
 	int lastMouseIndex = 9999;
+	int lastSpeedIndex = 9999;
 	int airTicks = GCIntMin(pd.jumpAirtime, MAX_JUMP_FRAMES);
 	for (int i = 0; i < airTicks; i++)
 	{
@@ -815,6 +826,7 @@ void ShowHudGraph(int client, PlayerData pd)
 		}
 
 		float nextYawDiff = 0.0;
+		char nextSpeedMark = '.';
 		if (!tick.contact && i + 1 < pd.jumpAirtime)
 		{
 			TickRecord next;
@@ -822,6 +834,7 @@ void ShowHudGraph(int client, PlayerData pd)
 			if (next.call.called)
 			{
 				nextYawDiff = next.yawDiff;
+				nextSpeedMark = g_speedMarks[client][pd.runupTicks + i + 1];
 			}
 		}
 		int mouseIndex = FloatSign(nextYawDiff) + 1;
@@ -834,23 +847,37 @@ void ShowHudGraph(int client, PlayerData pd)
 			hudMouse[hmIndex++] = '|';
 		}
 
+		int speedIndex = FindCharInString(speedMarks, nextSpeedMark);
+		if (speedIndex != lastSpeedIndex)
+		{
+			hsIndex += strcopy(hudSpeed[hsIndex], sizeof(hudSpeed) - hsIndex, speedColours[speedIndex]);
+		}
+		else
+		{
+			hudSpeed[hsIndex++] = '|';
+		}
+
 		lastStrafeTypeLeft = strafeTypeLeft;
 		lastStrafeTypeRight = strafeTypeRight;
 		lastMouseIndex = mouseIndex;
+		lastSpeedIndex = speedIndex;
 	}
 	if (pd.jumpAirtime > MAX_JUMP_FRAMES)
 	{
 		hslIndex += strcopy(hudStrafeLeft[hslIndex], sizeof(hudStrafeLeft) - hslIndex, "<font color='#FFFFFF'>...");
 		hsrIndex += strcopy(hudStrafeRight[hsrIndex], sizeof(hudStrafeRight) - hsrIndex, "<font color='#FFFFFF'>...");
 		hmIndex += strcopy(hudMouse[hmIndex], sizeof(hudMouse) - hmIndex, "<font color='#FFFFFF'>...");
+		hsIndex += strcopy(hudSpeed[hsIndex], sizeof(hudSpeed) - hsIndex, "<font color='#FFFFFF'>...");
 	}
 	strcopy(hudStrafeLeft[hslIndex], sizeof(hudStrafeLeft) - hslIndex, "<font color='#FFFFFF'> L");
 	strcopy(hudStrafeRight[hsrIndex], sizeof(hudStrafeRight) - hsrIndex, "<font color='#FFFFFF'> R");
 	strcopy(hudMouse[hmIndex], sizeof(hudMouse) - hmIndex, "<font color='#FFFFFF'> M");
+	strcopy(hudSpeed[hsIndex], sizeof(hudSpeed) - hsIndex, "<font color='#FFFFFF'> S");
 
-	// worst case scenario is roughly 11000 characters :D
-	char strafeGraph[11000];
-	FormatEx(strafeGraph, sizeof(strafeGraph), "<u><span class='fontSize-s'>%s<br>%s<br>%s", hudStrafeLeft, hudStrafeRight, hudMouse);
+	// worst case scenario is roughly 14000 characters :D
+	char strafeGraph[14000];
+	FormatEx(strafeGraph, sizeof(strafeGraph), "<u><span class='fontSize-s'>%s<br>%s<br>%s<br>%s",
+		hudStrafeLeft, hudStrafeRight, hudMouse, hudSpeed);
 
 	// TODO: sometimes just after a previous panel has faded out a new panel can't be shown, fix!
 	ShowPanel(client, 3, strafeGraph);

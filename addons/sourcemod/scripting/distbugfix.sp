@@ -395,6 +395,15 @@ public Action CommandHelp(int client, int args)
 		"Crouched       seconds ducked right before landing / in the whole jump\n" ...\
 		"Jumpoff Angle  degrees between where you looked at takeoff and where you went\n" ...\
 		"Stamina        jump fatigue when you jumped: your upward speed was that % lower (VNL)");
+	PrintToConsole(client, "%s", "\nHUD graph (sm_distbughudgraph), one column per air tick:\n" ...\
+		"L R  white   key held, moving that way\n" ...\
+		"     teal    both keys, still moving that way\n" ...\
+		"     green   no keys, still moving that way\n" ...\
+		"     magenta both keys, not moving\n" ...\
+		"M    amber turning right, blue turning left\n" ...\
+		"S    mint on target, violet too fast, yellow too slow,\n" ...\
+		"     dark grey a wall changed your speed\n" ...\
+		"...  the jump continued past the first 150 ticks");
 	PrintToConsole(client, "%s", "\nBeams (sm_distbugbeam, sm_distbugveerbeam), shown for 5 seconds:\n" ...\
 		"Jump beam  your path, drawn at takeoff height, one piece per tick:\n" ...\
 		"           amber same speed, green gained, magenta lost,\n" ...\
