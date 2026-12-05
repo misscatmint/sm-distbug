@@ -209,7 +209,7 @@ public void Event_PlayerJump(Event event, const char[] name, bool dontBroadcast)
 	if (GCIsValidClient(client, true))
 	{
 		bool duckbhop = !!(g_pd[client].flags & FL_DUCKING);
-		float groundOffset = g_pd[client].position[2] - g_pd[client].lastGroundPos[2];
+		float groundOffset = GetGroundZ(client, g_pd[client].position) - GetGroundZ(client, g_pd[client].lastGroundPos);
 		JumpType jumpType = JUMPTYPE_NONE;
 		if (g_pd[client].framesOnGround <= MAX_BHOP_FRAMES)
 		{
@@ -237,6 +237,7 @@ public void Event_PlayerJump(Event event, const char[] name, bool dontBroadcast)
 		if (jumpType != JUMPTYPE_NONE)
 		{
 			OnPlayerJumped(client, g_pd[client], jumpType);
+			g_pd[client].takeoffPending = true;
 		}
 		
 		// This tick's PostThink reads this position as lastPosition, so the
@@ -423,6 +424,7 @@ public void PlayerPostThink(int client)
 		TrackJump(client, g_pd[client], g_failstatPD[client]);
 	}
 	g_pd[client].tickCall.called = false;
+	g_pd[client].takeoffPending = false;
 	g_pd[client].tickCount++;
 	
 	
@@ -890,23 +892,11 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 	if (jumpType != JUMPTYPE_LAJ)
 	{
 		pd.jumpFrame = pd.tickCount;
-		pd.jumpPos = pd.position;
 		pd.jumpAngles = pd.angles;
+		// The jump's own move replaces this when it reaches the air step.
+		SetTakeoff(client, pd, pd.position, pd.velocity);
 		
 		DEBUG_CHAT(client, "jumppos z: %f", pd.jumpPos[2]);
-		
-		pd.jumpPrespeed = GCGetVectorLength2D(pd.velocity);
-		
-		pd.jumpGroundZ = pd.jumpPos[2];
-		float ground[3];
-		if (GCTraceGround(client, pd.jumpPos, ground))
-		{
-			pd.jumpGroundZ = ground[2];
-		}
-		else
-		{
-			DEBUG_CHATALL("AAAAAAAAAAAAA");
-		}
 	}
 	else
 	{
@@ -918,6 +908,11 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 		pd.jumpAngles = pd.lastAngles;
 		
 		pd.jumpPrespeed = GCGetVectorLength2D(pd.lastVelocity);
+		// A push off the ladder sets the speed before the exit tick's air step.
+		if (pd.tickCall.called)
+		{
+			pd.jumpPrespeed = GCGetVectorLength2D(pd.tickCall.velocityPre);
+		}
 		
 		// find ladder top
 		
@@ -946,6 +941,26 @@ void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
 			pd.jumpGroundZ = result[2];
 		}
 	}
+}
+
+// The ground 2 units below an origin, or the origin's own height when there is none.
+float GetGroundZ(int client, const float origin[3])
+{
+	float ground[3];
+	if (GCTraceGround(client, origin, ground))
+	{
+		return ground[2];
+	}
+	return origin[2];
+}
+
+// The takeoff sits on the ground, since the tick a player lands can end up to 2 above it.
+void SetTakeoff(int client, PlayerData pd, const float origin[3], const float velocity[3])
+{
+	pd.jumpPos = origin;
+	pd.jumpPos[2] = GetGroundZ(client, origin);
+	pd.jumpGroundZ = pd.jumpPos[2];
+	pd.jumpPrespeed = GCGetVectorLength2D(velocity);
 }
 
 void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)

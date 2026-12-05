@@ -3,6 +3,7 @@ static int surfaceFrictionOffset;
 static int gameMovementPlayerOffset;
 static int gameMovementMvOffset;
 static int moveDataVelocityOffset;
+static int moveDataOriginOffset;
 static int moveDataMaxSpeedOffset;
 static int entityRefOffset;
 
@@ -17,6 +18,7 @@ void OnPluginStart_AirAccelerate()
 	gameMovementPlayerOffset = GetGameDataKey(gameData, "CGameMovement::player");
 	gameMovementMvOffset = GetGameDataKey(gameData, "CGameMovement::mv");
 	moveDataVelocityOffset = GetGameDataKey(gameData, "CMoveData::m_vecVelocity");
+	moveDataOriginOffset = GetGameDataKey(gameData, "CMoveData::m_vecAbsOrigin");
 	moveDataMaxSpeedOffset = GetGameDataKey(gameData, "CMoveData::m_flMaxSpeed");
 
 	// The gamedata's friction offset counts back from this netprop, as in gokz-momsurffix.
@@ -83,6 +85,15 @@ static void GetMoveDataVelocity(Address gameMovement, float velocity[3])
 	}
 }
 
+static void GetMoveDataOrigin(Address gameMovement, float origin[3])
+{
+	Address moveData = view_as<Address>(LoadFromAddress(gameMovement + view_as<Address>(gameMovementMvOffset), NumberType_Int32));
+	for (int i = 0; i < 3; i++)
+	{
+		origin[i] = view_as<float>(LoadFromAddress(moveData + view_as<Address>(moveDataOriginOffset + i * 4), NumberType_Int32));
+	}
+}
+
 static float GetMoveDataMaxSpeed(Address gameMovement)
 {
 	Address moveData = view_as<Address>(LoadFromAddress(gameMovement + view_as<Address>(gameMovementMvOffset), NumberType_Int32));
@@ -95,6 +106,20 @@ public MRESReturn Detour_AirAccelerate(Address gameMovement, DHookParam params)
 	if (GCIsValidClient(client, true))
 	{
 		GetMoveDataVelocity(gameMovement, g_pd[client].tickCall.velocityPre);
+		if (g_pd[client].takeoffPending)
+		{
+			g_pd[client].takeoffPending = false;
+			float origin[3];
+			GetMoveDataOrigin(gameMovement, origin);
+			// The engine's jump ducks a fake client not holding duck, lifting it 9 off the ground
+			// before this call, unless a plugin patches that out as gokz-replays does.
+			float ground[3];
+			if (IsFakeClient(client) && !GCTraceGround(client, origin, ground))
+			{
+				origin[2] -= 9.0;
+			}
+			SetTakeoff(client, g_pd[client], origin, g_pd[client].tickCall.velocityPre);
+		}
 	}
 	return MRES_Ignored;
 }

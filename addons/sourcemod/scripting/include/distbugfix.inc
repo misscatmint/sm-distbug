@@ -122,7 +122,7 @@ enum struct PlayerData
 	
 	float jumpGroundZ;
 	bool ladderTopInside; // the LAJ's ladder-top trace started inside the ladder, so it found no top
-	float jumpPos[3];
+	float jumpPos[3]; // where the jump left from, on the ground under it except for a LAJ
 	float jumpAngles[3];
 	float landGroundZ;
 	float landPos[3];
@@ -130,6 +130,7 @@ enum struct PlayerData
 	int fwdReleaseFrame;
 	int jumpFrame;
 	bool trackingJump;
+	bool takeoffPending; // jumped this tick, and the move hasn't reached the air yet
 	bool failedJump;
 	bool jumpGotFailstats;
 	

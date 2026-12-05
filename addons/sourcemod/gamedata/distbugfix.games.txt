@@ -8,6 +8,7 @@
 			"CGameMovement::mv"					"8"
 			"CMoveData::m_flMaxSpeed"			"56"
 			"CMoveData::m_vecVelocity"			"64"
+			"CMoveData::m_vecAbsOrigin"			"172"
 			// Relative to the m_ubEFNoInterpParity netprop and subtracted from it.
 			"CBasePlayer::m_surfaceFriction"			"8"
 		}
