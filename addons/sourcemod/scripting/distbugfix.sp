@@ -1203,7 +1203,7 @@ void FinishTrackingJump(int client, PlayerData pd)
 		float landEdge[3];
 		block = GCTraceBlock(tempPos, landOrigin, landEdge);
 		
-		if (edge && block)
+		if (edge && block && AreBlockFacesParallel(pd, jumpEdge, landEdge, blockAxis, blockDir))
 		{
 			pd.jumpBlockDist = (FloatAbs(landEdge[blockAxis] - jumpEdge[blockAxis]) + 32.0);
 			pd.jumpLandEdge = ((landEdge[blockAxis] - pd.landPos[blockAxis]) * float(blockDir));
@@ -1211,7 +1211,8 @@ void FinishTrackingJump(int client, PlayerData pd)
 		
 		if (edge && jumpEdge[blockAxis] - tempPos[blockAxis] != 0.0)
 		{
-			pd.jumpEdge = FloatAbs(jumpOrigin[blockAxis] - jumpEdge[blockAxis]);
+			// The box stops 0.03125 short of the face.
+			pd.jumpEdge = FloatAbs(jumpOrigin[blockAxis] - jumpEdge[blockAxis]) - 0.03125;
 		}
 	}
 	else
@@ -1266,6 +1267,16 @@ void FinishTrackingJump(int client, PlayerData pd)
 			
 			float landEdge[3];
 			bool land = GCTraceBlock(tempPos, landOrigin, landEdge);
+			if (land)
+			{
+				float faceStart[3];
+				faceStart = landEdge;
+				faceStart[blockAxis] -= blockDir * 15.9;
+				float faceEnd[3];
+				faceEnd = landEdge;
+				faceEnd[blockAxis] -= blockDir * 16.1;
+				land = IsFaceAligned(faceStart, faceEnd, blockAxis);
+			}
 			if (land && pd.failedJump)
 			{
 				// A failstat's block has to be level with the ladder top, as in GOKZ.
@@ -1313,4 +1324,47 @@ void FinishTrackingJump(int client, PlayerData pd)
 		
 		pd.jumpJumpoffAngle = GCNormaliseYaw(airpathYaw - pd.jumpAngles[1]);
 	}
+}
+
+// A block counts only when both faces are axis-aligned on one side of the jump, as GOKZ checks.
+bool AreBlockFacesParallel(PlayerData pd, const float jumpEdge[3], const float landEdge[3], int blockAxis, int blockDir)
+{
+	int devAxis = 1 - blockAxis;
+	// Points just in front of each face, 16 past where the box traces' centers stopped.
+	float jumpFace = jumpEdge[blockAxis] + blockDir * 16.0;
+	float landFace = landEdge[blockAxis] - blockDir * 16.0;
+	float offset = blockDir * 0.1;
+	float deviation = FloatAbs(pd.landPos[devAxis] - pd.jumpPos[devAxis]) + 32.0;
+	for (int side = -1; side <= 1; side += 2)
+	{
+		float start[3];
+		start[devAxis] = (pd.jumpPos[devAxis] + pd.landPos[devAxis]) / 2.0 + side * deviation;
+		start[2] = pd.jumpPos[2] - 1.0;
+		float end[3];
+		end = start;
+		start[blockAxis] = jumpFace - offset;
+		end[blockAxis] = jumpFace + offset;
+		if (IsFaceAligned(start, end, blockAxis))
+		{
+			start[blockAxis] = landFace + offset;
+			end[blockAxis] = landFace - offset;
+			if (IsFaceAligned(start, end, blockAxis))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool IsFaceAligned(const float start[3], const float end[3], int axis)
+{
+	TR_TraceRayFilter(start, end, MASK_PLAYERSOLID, RayType_EndPoint, GCTraceEntityFilterPlayer);
+	if (!TR_DidHit())
+	{
+		return false;
+	}
+	float normal[3];
+	TR_GetPlaneNormal(INVALID_HANDLE, normal);
+	return FloatAbs(FloatAbs(normal[axis]) - 1.0) <= 0.000001;
 }
