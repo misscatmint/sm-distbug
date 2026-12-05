@@ -107,6 +107,7 @@ ConVar g_jumpRange[JumpType][2];
 
 #include "distbugfix/clientprefs.sp"
 #include "distbugfix/airaccelerate.sp"
+#include "distbugfix/teleport.sp"
 #include "distbugfix/report.sp"
 
 public Plugin myinfo =
@@ -163,6 +164,7 @@ public void OnPluginStart()
 	
 	OnPluginStart_Clientprefs();
 	OnPluginStart_AirAccelerate();
+	OnPluginStart_Teleport();
 	if (g_lateLoad)
 	{
 		for (int client = 1; client <= MaxClients; client++)
@@ -195,6 +197,7 @@ public void OnClientConnected(int client)
 public void OnClientPutInServer(int client)
 {
 	SDKHook(client, SDKHook_PostThinkPost, PlayerPostThink);
+	OnClientPutInServer_Teleport(client);
 	g_pd[client].tickCount = 0;
 }
 
@@ -365,6 +368,12 @@ public void PlayerPostThink(int client)
 	GetClientAbsOrigin(client, g_pd[client].position);
 	GetClientEyeAngles(client, g_pd[client].angles);
 	GCGetClientVelocity(client, g_pd[client].velocity);
+	// A teleport after this tick's move ends the jump with this tick, as the move left the player.
+	bool teleportedAfterMove = g_pd[client].teleportedAfterMove;
+	if (teleportedAfterMove)
+	{
+		SwapTeleported(g_pd[client]);
+	}
 	GetEntPropVector(client, Prop_Send, "m_vecLadderNormal", g_pd[client].ladderNormal);
 	
 	if (flags & FL_ONGROUND)
@@ -423,6 +432,14 @@ public void PlayerPostThink(int client)
 	{
 		TrackJump(client, g_pd[client], g_failstatPD[client]);
 	}
+	if (teleportedAfterMove)
+	{
+		if (g_pd[client].trackingJump)
+		{
+			EndTeleportedJump(client, g_pd[client], g_failstatPD[client]);
+		}
+		SwapTeleported(g_pd[client]);
+	}
 	g_pd[client].tickCall.called = false;
 	g_pd[client].takeoffPending = false;
 	g_pd[client].tickFloorHit = false;
@@ -446,6 +463,8 @@ void ResetJump(PlayerData pd)
 	pd.trackingJump = false;
 	pd.failedJump = false;
 	pd.jumpGotFailstats = false;
+	pd.teleportedBeforeMove = false;
+	pd.teleportedAfterMove = false;
 	
 	// Jump data
 	// pd.jumpType = JUMPTYPE_NONE;
@@ -547,11 +566,6 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		return;
 	}
 	
-	if (pd.movetype != MOVETYPE_WALK)
-	{
-		ResetJump(pd);
-	}
-	
 	float frametime = GetTickInterval();
 	// crusty teleport detection
 	{
@@ -560,17 +574,19 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		
 		float moveLength = GetVectorLength(posDelta);
 		// NOTE: 1.73205081 * sv_maxvelocity is the max velocity magnitude you can get.
-		if (moveLength > g_maxvelocity.FloatValue * 1.73205081 * frametime)
+		// A teleport before this tick's move ends the jump with the tick before.
+		if (pd.teleportedBeforeMove || moveLength > g_maxvelocity.FloatValue * 1.73205081 * frametime)
 		{
-			if (pd.jumpGotFailstats)
-			{
-				OnPlayerFailstat(client, failstatPD);
-			}
-			ResetJump(pd);
+			EndTeleportedJump(client, pd, failstatPD);
 			return;
 		}
 	}
 	
+	if (pd.movetype != MOVETYPE_WALK)
+	{
+		ResetJump(pd);
+	}
+
 	int beamIndex = pd.jumpAirtime;
 	if (beamIndex < MAX_JUMP_FRAMES)
 	{
@@ -806,6 +822,30 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		SubtractVectors(pd.position, pd.lastPosition, delta);
 		pd.jumpAirpath += GCGetVectorLength2D(delta);
 	}
+}
+
+// A teleport's destination isn't part of the jump.
+void EndTeleportedJump(int client, PlayerData pd, PlayerData failstatPD)
+{
+	if (pd.jumpGotFailstats)
+	{
+		OnPlayerFailstat(client, failstatPD);
+	}
+	ResetJump(pd);
+}
+
+void SwapTeleported(PlayerData pd)
+{
+	float swap[3];
+	swap = pd.position;
+	pd.position = pd.teleportPos;
+	pd.teleportPos = swap;
+	swap = pd.angles;
+	pd.angles = pd.teleportAngles;
+	pd.teleportAngles = swap;
+	swap = pd.velocity;
+	pd.velocity = pd.teleportVelocity;
+	pd.teleportVelocity = swap;
 }
 
 void OnPlayerFailstat(int client, PlayerData pd)

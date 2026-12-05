@@ -180,6 +180,12 @@ enum struct PlayerData
 	float tickMoveVelocity[3];
 	bool tickFloorHit;
 	float tickFloorContact[3];
+	// A teleport during the tracked jump, and when it came after this tick's move, the player just before it.
+	bool teleportedBeforeMove;
+	bool teleportedAfterMove;
+	float teleportPos[3];
+	float teleportAngles[3];
+	float teleportVelocity[3];
 	AACall aaCalls[MAX_JUMP_FRAMES];
 }
 
