@@ -6,6 +6,11 @@ static int moveDataVelocityOffset;
 static int moveDataOriginOffset;
 static int moveDataMaxSpeedOffset;
 static int entityRefOffset;
+static int traceEndposOffset;
+static int tracePlaneOffset;
+static ConVar standableNormal;
+static int moveClient;
+static Address moveData;
 
 void OnPluginStart_AirAccelerate()
 {
@@ -20,6 +25,8 @@ void OnPluginStart_AirAccelerate()
 	moveDataVelocityOffset = GetGameDataKey(gameData, "CMoveData::m_vecVelocity");
 	moveDataOriginOffset = GetGameDataKey(gameData, "CMoveData::m_vecAbsOrigin");
 	moveDataMaxSpeedOffset = GetGameDataKey(gameData, "CMoveData::m_flMaxSpeed");
+	traceEndposOffset = GetGameDataKey(gameData, "CGameTrace::endpos");
+	tracePlaneOffset = GetGameDataKey(gameData, "CGameTrace::plane");
 
 	// The gamedata's friction offset counts back from this netprop, as in gokz-momsurffix.
 	int netprop = FindSendPropInfo("CBasePlayer", "m_ubEFNoInterpParity");
@@ -35,6 +42,12 @@ void OnPluginStart_AirAccelerate()
 		SetFailState("Failed to find ConVar sv_air_max_wishspeed.");
 	}
 
+	standableNormal = FindConVar("sv_standable_normal");
+	if (!standableNormal)
+	{
+		SetFailState("Failed to find ConVar sv_standable_normal.");
+	}
+
 	DynamicDetour detour = DynamicDetour.FromConf(gameData, "distbugfix::CGameMovement::AirAccelerate");
 	if (!detour)
 	{
@@ -44,6 +57,20 @@ void OnPluginStart_AirAccelerate()
 		|| !detour.Enable(Hook_Post, Detour_AirAcceleratePost))
 	{
 		SetFailState("Failed to enable the CGameMovement::AirAccelerate detour.");
+	}
+
+	DynamicDetour tryPlayerMove = DynamicDetour.FromConf(gameData, "distbugfix::CGameMovement::TryPlayerMove");
+	if (!tryPlayerMove || !tryPlayerMove.Enable(Hook_Post, Detour_TryPlayerMovePost))
+	{
+		SetFailState("Failed to enable the CGameMovement::TryPlayerMove detour.");
+	}
+
+	Address moveHelper = gameData.GetAddress("IMoveHelper::sm_pSingleton");
+	DynamicHook addToTouched = DynamicHook.FromConf(gameData, "distbugfix::IMoveHelper::AddToTouched");
+	if (moveHelper == Address_Null || !addToTouched
+		|| addToTouched.HookRaw(Hook_Pre, moveHelper, Hook_AddToTouched) == INVALID_HOOK_ID)
+	{
+		SetFailState("Failed to hook IMoveHelper::AddToTouched.");
 	}
 	delete gameData;
 }
@@ -76,28 +103,30 @@ static int GetClientFromGameMovement(Address gameMovement)
 	return EntRefToEntIndex(LoadFromAddress(player + view_as<Address>(entityRefOffset), NumberType_Int32) | (1 << 31));
 }
 
-static void GetMoveDataVelocity(Address gameMovement, float velocity[3])
+static Address GetMoveData(Address gameMovement)
 {
-	Address moveData = view_as<Address>(LoadFromAddress(gameMovement + view_as<Address>(gameMovementMvOffset), NumberType_Int32));
+	return view_as<Address>(LoadFromAddress(gameMovement + view_as<Address>(gameMovementMvOffset), NumberType_Int32));
+}
+
+static void GetMoveDataVelocity(Address mv, float velocity[3])
+{
 	for (int i = 0; i < 3; i++)
 	{
-		velocity[i] = view_as<float>(LoadFromAddress(moveData + view_as<Address>(moveDataVelocityOffset + i * 4), NumberType_Int32));
+		velocity[i] = view_as<float>(LoadFromAddress(mv + view_as<Address>(moveDataVelocityOffset + i * 4), NumberType_Int32));
 	}
 }
 
-static void GetMoveDataOrigin(Address gameMovement, float origin[3])
+static void GetMoveDataOrigin(Address mv, float origin[3])
 {
-	Address moveData = view_as<Address>(LoadFromAddress(gameMovement + view_as<Address>(gameMovementMvOffset), NumberType_Int32));
 	for (int i = 0; i < 3; i++)
 	{
-		origin[i] = view_as<float>(LoadFromAddress(moveData + view_as<Address>(moveDataOriginOffset + i * 4), NumberType_Int32));
+		origin[i] = view_as<float>(LoadFromAddress(mv + view_as<Address>(moveDataOriginOffset + i * 4), NumberType_Int32));
 	}
 }
 
-static float GetMoveDataMaxSpeed(Address gameMovement)
+static float GetMoveDataMaxSpeed(Address mv)
 {
-	Address moveData = view_as<Address>(LoadFromAddress(gameMovement + view_as<Address>(gameMovementMvOffset), NumberType_Int32));
-	return view_as<float>(LoadFromAddress(moveData + view_as<Address>(moveDataMaxSpeedOffset), NumberType_Int32));
+	return view_as<float>(LoadFromAddress(mv + view_as<Address>(moveDataMaxSpeedOffset), NumberType_Int32));
 }
 
 public MRESReturn Detour_AirAccelerate(Address gameMovement, DHookParam params)
@@ -105,12 +134,12 @@ public MRESReturn Detour_AirAccelerate(Address gameMovement, DHookParam params)
 	int client = GetClientFromGameMovement(gameMovement);
 	if (GCIsValidClient(client, true))
 	{
-		GetMoveDataVelocity(gameMovement, g_pd[client].tickCall.velocityPre);
+		GetMoveDataVelocity(GetMoveData(gameMovement), g_pd[client].tickCall.velocityPre);
 		if (g_pd[client].takeoffPending)
 		{
 			g_pd[client].takeoffPending = false;
 			float origin[3];
-			GetMoveDataOrigin(gameMovement, origin);
+			GetMoveDataOrigin(GetMoveData(gameMovement), origin);
 			// The engine's jump ducks a fake client not holding duck, lifting it 9 off the ground
 			// before this call, unless a plugin patches that out as gokz-replays does.
 			float ground[3];
@@ -136,12 +165,43 @@ public MRESReturn Detour_AirAcceleratePost(Address gameMovement, DHookParam para
 	params.GetVector(1, g_pd[client].tickCall.wishdir);
 	g_pd[client].tickCall.wishspeed = params.Get(2);
 	g_pd[client].tickCall.accel = params.Get(3);
-	GetMoveDataVelocity(gameMovement, g_pd[client].tickCall.velocityPost);
+	GetMoveDataVelocity(GetMoveData(gameMovement), g_pd[client].tickCall.velocityPost);
 	g_pd[client].tickCall.surfaceFriction = GetEntDataFloat(client, surfaceFrictionOffset);
 	g_pd[client].tickCall.airMaxWishspeed = airMaxWishspeed.FloatValue;
-	g_pd[client].tickCall.maxspeed = GetMoveDataMaxSpeed(gameMovement);
+	g_pd[client].tickCall.maxspeed = GetMoveDataMaxSpeed(GetMoveData(gameMovement));
 	float angles[3];
 	GetClientEyeAngles(client, angles);
 	g_pd[client].tickCall.currentYaw = angles[1];
+
+	moveClient = client;
+	moveData = GetMoveData(gameMovement);
+	return MRES_Ignored;
+}
+
+public MRESReturn Detour_TryPlayerMovePost(DHookReturn ret, DHookParam params)
+{
+	if (!moveClient)
+	{
+		return MRES_Ignored;
+	}
+	GetMoveDataVelocity(moveData, g_pd[moveClient].tickMoveVelocity);
+	moveClient = 0;
+	return MRES_Ignored;
+}
+
+// The air move's first touch of ground it could stand on is where a jump lands, wherever the move goes after it.
+public MRESReturn Hook_AddToTouched(DHookReturn ret, DHookParam params)
+{
+	if (!moveClient)
+	{
+		return MRES_Ignored;
+	}
+	float normal[3];
+	params.GetObjectVarVector(1, tracePlaneOffset, ObjectValueType_Vector, normal);
+	if (!g_pd[moveClient].tickFloorHit && normal[2] >= standableNormal.FloatValue)
+	{
+		g_pd[moveClient].tickFloorHit = true;
+		params.GetObjectVarVector(1, traceEndposOffset, ObjectValueType_Vector, g_pd[moveClient].tickFloorContact);
+	}
 	return MRES_Ignored;
 }

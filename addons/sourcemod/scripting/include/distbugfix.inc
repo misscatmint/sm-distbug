@@ -176,6 +176,10 @@ enum struct PlayerData
 	JumpBeamColour jumpBeamColour[MAX_JUMP_FRAMES];
 
 	AACall tickCall; // this tick's call, if any
+	// This tick's air move after the call: the velocity it ended with, and where it first touched a floor.
+	float tickMoveVelocity[3];
+	bool tickFloorHit;
+	float tickFloorContact[3];
 	AACall aaCalls[MAX_JUMP_FRAMES];
 }
 
@@ -234,6 +238,48 @@ stock void GetRealLandingOrigin(float landGroundZ, const float origin[3], const 
 	ScaleVector(addDistance, frametime * fraction);
 	
 	AddVectors(origin, addDistance, result);
+}
+
+/**
+ * Steps the engine's air ticks from the end of a tick until the feet reach the ground:
+ * half the gravity, a straight move, then the other half, as the engine moves a player.
+ * A player who isn't falling at the tick's end touches down straight below.
+ *
+ * @param landGroundZ		Height of the ground.
+ * @param gravity			sv_gravity times the player's gravity.
+ * @param origin			Origin at the end of the tick.
+ * @param velocity			Velocity at the end of the tick.
+ * @param result			Where the feet reach the ground.
+ */
+stock void ReplayToGround(float landGroundZ, float gravity, const float origin[3], const float velocity[3], float result[3])
+{
+	result = origin;
+	float frametime = GetTickInterval();
+	float halfStep = gravity * 0.5 * frametime;
+	float vz = velocity[2];
+	if (vz >= 0.0 || halfStep <= 0.0)
+	{
+		result[2] = landGroundZ;
+		return;
+	}
+	for (;;)
+	{
+		vz -= halfStep;
+		float drop = -vz * frametime;
+		float fraction = (result[2] - landGroundZ) / drop;
+		if (fraction <= 1.0)
+		{
+			fraction = GCFloatMax(fraction, 0.0);
+			result[0] += velocity[0] * frametime * fraction;
+			result[1] += velocity[1] * frametime * fraction;
+			result[2] = landGroundZ;
+			return;
+		}
+		result[0] += velocity[0] * frametime;
+		result[1] += velocity[1] * frametime;
+		result[2] -= drop;
+		vz -= halfStep;
+	}
 }
 
 stock int FloatSign(float value)

@@ -425,6 +425,7 @@ public void PlayerPostThink(int client)
 	}
 	g_pd[client].tickCall.called = false;
 	g_pd[client].takeoffPending = false;
+	g_pd[client].tickFloorHit = false;
 	g_pd[client].tickCount++;
 	
 	
@@ -1032,30 +1033,28 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD)
 		lastPosition[2] -= 9.0;
 	}
 	
-	bool isBugged = pd.lastPosition[2] - pd.landGroundZ < 2.0;
-	if (isBugged)
+	// The jump lands where the move first touched the floor, not where it went on to.
+	if (pd.tickFloorHit)
 	{
-		fixedVelocity = pd.velocity;
-		// NOTE: The 0.5 here removes half the gravity in a tick, because
-		// in pmove code half the gravity is applied before movement calculation and the other half after it's finished.
-		// We're trying to fix a bug that happens in the middle of movement code.
-		fixedVelocity[2] = pd.lastVelocity[2] - gravity * 0.5 * frametime;
-		airOrigin = lastPosition;
+		landOrigin = pd.tickFloorContact;
 	}
 	else
 	{
-		// NOTE: calculate current frame's z velocity
-		float tempVel[3];
-		tempVel = pd.velocity;
-		tempVel[2] = pd.lastVelocity[2] - gravity * 0.5 * frametime;
-		// NOTE: calculate velocity after the current frame.
-		fixedVelocity = tempVel;
-		fixedVelocity[2] -= gravity * frametime;
-		
-		airOrigin = pd.position;
+		if (pd.tickCall.called)
+		{
+			// The move ended above the floor, with the second half of its gravity still to come.
+			fixedVelocity = pd.tickMoveVelocity;
+			fixedVelocity[2] -= gravity * 0.5 * frametime;
+			airOrigin = pd.position;
+		}
+		else
+		{
+			// An unduck grounded the player before the move.
+			fixedVelocity = pd.lastVelocity;
+			airOrigin = lastPosition;
+		}
+		ReplayToGround(pd.landGroundZ, gravity, airOrigin, fixedVelocity, landOrigin);
 	}
-	
-	GetRealLandingOrigin(pd.landGroundZ, airOrigin, fixedVelocity, landOrigin);
 	pd.landPos = landOrigin;
 	
 	pd.jumpDistance = (GCGetVectorDistance2D(pd.jumpPos, pd.landPos));
