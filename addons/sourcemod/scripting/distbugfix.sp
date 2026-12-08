@@ -116,6 +116,8 @@ TickRecord g_tickRing[MAXPLAYERS + 1][MAX_RUNUP_TICKS];
 ArrayList g_jumpTicks[MAXPLAYERS + 1]; // TickRecords
 ArrayList g_strafes[MAXPLAYERS + 1]; // Strafes
 char g_speedMarks[MAXPLAYERS + 1][MAX_TICKS + 1]; // one past the graph, which a cut graph's last column shows
+float g_hudGraphExpiry[MAXPLAYERS + 1];
+int g_hudGraphSends[MAXPLAYERS + 1];
 int g_beamSprite;
 
 ConVar g_gravity;
@@ -255,6 +257,7 @@ public void OnClientPutInServer(int client)
 	OnClientPutInServer_Teleport(client);
 	g_pd[client].tickCount = 0;
 	g_pd[client].crouchbugTick = -1;
+	g_hudGraphExpiry[client] = 0.0;
 }
 
 public void OnClientCookiesCached(int client)

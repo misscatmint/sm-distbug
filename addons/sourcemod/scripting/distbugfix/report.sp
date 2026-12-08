@@ -925,10 +925,41 @@ void ShowHudGraph(int recipient, int client, PlayerData pd)
 	strcopy(hudSpeed[hsIndex], sizeof(hudSpeed) - hsIndex, "<font color='#FFFFFF'> S");
 
 	// worst case scenario is roughly 14000 characters :D
-	char strafeGraph[14000];
+	char strafeGraph[HUD_GRAPH_LENGTH];
 	FormatEx(strafeGraph, sizeof(strafeGraph), "<u><span class='fontSize-s'>%s<br>%s<br>%s<br>%s",
 		hudStrafeLeft, hudStrafeRight, hudMouse, hudSpeed);
+	SendHudGraph(recipient, strafeGraph);
+}
 
-	// TODO: sometimes just after a previous panel has faded out a new panel can't be shown, fix!
-	ShowPanel(recipient, 3, strafeGraph);
+// A panel sent during the last one's 1 second fade stays hidden, so a graph due around then waits until after it.
+void SendHudGraph(int client, const char[] graph)
+{
+	float now = GetGameTime();
+	float expiry = g_hudGraphExpiry[client];
+	int send = ++g_hudGraphSends[client];
+	if (now >= expiry - 0.25 && now < expiry + 1.5)
+	{
+		DataPack pack;
+		CreateDataTimer(expiry + 1.5 - now, Timer_SendHeldHudGraph, pack, TIMER_FLAG_NO_MAPCHANGE);
+		pack.WriteCell(GetClientUserId(client));
+		pack.WriteCell(send);
+		pack.WriteString(graph);
+		return;
+	}
+	ShowPanel(client, HUD_GRAPH_SECONDS, graph);
+	g_hudGraphExpiry[client] = now + HUD_GRAPH_SECONDS;
+}
+
+// Only the latest graph held for a player is sent.
+public Action Timer_SendHeldHudGraph(Handle timer, DataPack pack)
+{
+	pack.Reset();
+	int client = GetClientOfUserId(pack.ReadCell());
+	if (client && pack.ReadCell() == g_hudGraphSends[client])
+	{
+		char graph[HUD_GRAPH_LENGTH];
+		pack.ReadString(graph, sizeof(graph));
+		SendHudGraph(client, graph);
+	}
+	return Plugin_Stop;
 }

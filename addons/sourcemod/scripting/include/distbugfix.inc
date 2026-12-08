@@ -23,6 +23,8 @@
 #define MAX_TABLE_STRAFES 48 // GOKZ's strafe array size
 #define RELEASE_HELD    9999 // the forward key was still held at landing
 #define RELEASE_NO_KEY  -9999 // the forward key wasn't held in the RUNUP_TICKS before the reference
+#define HUD_GRAPH_SECONDS 12 // as long as a chat line stays up
+#define HUD_GRAPH_LENGTH  14000
 #define JS_EPSILON      0.03125 // speed change too small to count as gain
 #define JS_TOUCH_GRACE_PERIOD           0.04
 #define JS_SPEED_MODIFICATION_TOLERANCE 0.1
