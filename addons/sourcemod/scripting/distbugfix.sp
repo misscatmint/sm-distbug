@@ -161,11 +161,14 @@ public void OnPluginStart()
 	OnPluginStart_Clientprefs();
 	if (g_lateLoad)
 	{
-		for (int client = 0; client <= MaxClients; client++)
+		for (int client = 1; client <= MaxClients; client++)
 		{
 			if (GCIsValidClient(client))
 			{
 				OnClientPutInServer(client);
+			}
+			if (IsClientConnected(client) && AreClientCookiesCached(client))
+			{
 				OnClientCookiesCached(client);
 			}
 		}
