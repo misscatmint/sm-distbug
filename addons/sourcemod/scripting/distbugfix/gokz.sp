@@ -92,18 +92,13 @@ JumpType GetModeJumpType(int client, PlayerData pd)
 	return pd.jumpType;
 }
 
-void GetJumpColour(int client, PlayerData pd, char[] buffer, int maxlength)
+// The jump's GOKZ tier by its distance, or -1 without a GOKZ mode or the tiers, and for a LAG.
+int GetJumpTier(int client, PlayerData pd)
 {
 	int mode = GetGOKZMode(client);
-	if (!DoesJumpCount(pd) || pd.jumpType == JUMPTYPE_LAG)
+	if (mode == -1 || !tiersLoaded || pd.jumpType == JUMPTYPE_LAG)
 	{
-		strcopy(buffer, maxlength, "{g}");
-		return;
-	}
-	if (mode == -1 || !tiersLoaded)
-	{
-		strcopy(buffer, maxlength, "{l}");
-		return;
+		return -1;
 	}
 	int tier = DistanceTier_None;
 	while (tier + 1 < DISTANCETIER_COUNT && pd.jumpDistance <= GOKZ_MAX_JUMP_DISTANCE
@@ -111,5 +106,48 @@ void GetJumpColour(int client, PlayerData pd, char[] buffer, int maxlength)
 	{
 		tier++;
 	}
+	return tier;
+}
+
+void GetJumpColour(int client, PlayerData pd, char[] buffer, int maxlength)
+{
+	if (!DoesJumpCount(pd) || pd.jumpType == JUMPTYPE_LAG)
+	{
+		strcopy(buffer, maxlength, "{g}");
+		return;
+	}
+	int tier = GetJumpTier(client, pd);
+	if (tier == -1)
+	{
+		strcopy(buffer, maxlength, "{l}");
+		return;
+	}
 	strcopy(buffer, maxlength, tier < DistanceTier_Impressive ? "{g}" : tierColours[tier]);
+}
+
+// With sm_distbugalways off: the recipient's GOKZ report tier, or the type's range without gokz-jumpstats or a tier.
+bool ShouldReport(int recipient, int jumper, PlayerData pd, const char[] gokzOption)
+{
+	if (IsSettingEnabled(recipient, SETTINGS_ALWAYS_PRINT))
+	{
+		return true;
+	}
+	// A LAG has no tier, so it prints at any landing height and distance unless the GOKZ option is Disabled.
+	bool lag = pd.jumpType == JUMPTYPE_LAG;
+	bool counts = lag ? !pd.jumpReason[0] && !pd.jumpTypeReason[0] : DoesJumpCount(pd);
+	if (pd.failedJump ? pd.failstatHadReason || pd.jumpType == JUMPTYPE_FALL : !counts)
+	{
+		return false;
+	}
+	if (lag)
+	{
+		return !LibraryExists(GOKZ_JUMPSTATS_LIBRARY) || GOKZ_GetOption(recipient, gokzOption) != 0;
+	}
+	int tier = LibraryExists(GOKZ_JUMPSTATS_LIBRARY) ? GetJumpTier(jumper, pd) : -1;
+	int minTier = tier == -1 ? -1 : GOKZ_GetOption(recipient, gokzOption);
+	if (minTier < 0 || minTier >= DISTANCETIER_COUNT)
+	{
+		return GCIsFloatInRange(pd.jumpDistance, g_jumpRange[pd.jumpType][0].FloatValue, g_jumpRange[pd.jumpType][1].FloatValue);
+	}
+	return minTier != 0 && tier >= minTier;
 }

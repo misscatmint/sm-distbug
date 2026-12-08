@@ -158,6 +158,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_strafestats", CommandStrafestats, "Toggle distbug strafestats.");
 	RegConsoleCmd("sm_distbugstrafegraph", CommandStrafegraph, "Toggle console strafe graph.");
 	RegConsoleCmd("sm_distbugadvchat", CommandAdvchat, "Toggle advanced chat stats.");
+	RegConsoleCmd("sm_distbugalways", CommandAlways, "Toggle printing every jump.");
 	RegConsoleCmd("sm_distbughelp", CommandHelp, "Distbug command list.");
 	
 	g_gravity = FindConVar("sv_gravity");
@@ -356,6 +357,15 @@ public Action CommandAdvchat(int client, int args)
 	return Plugin_Handled;
 }
 
+public Action CommandAlways(int client, int args)
+{
+	ToggleSetting(client, SETTINGS_ALWAYS_PRINT);
+	CPrintToChat(client, "%s {g}You have %s always-on distbug.", CHAT_PREFIX,
+		IsSettingEnabled(client, SETTINGS_ALWAYS_PRINT) ? "enabled" : "disabled");
+
+	return Plugin_Handled;
+}
+
 public Action CommandHelp(int client, int args)
 {
 	CPrintToChat(client, "%s Look in the console for a list of distbug commands!", CHAT_PREFIX);
@@ -368,6 +378,7 @@ public Action CommandHelp(int client, int args)
 		"sm_strafestats        - Toggle distbug strafestats.\n" ...\
 		"sm_distbugstrafegraph - Toggle console strafe graph.\n" ...\
 		"sm_distbugadvchat     - Toggle advanced chat stats.\n" ...\
+		"sm_distbugalways      - Toggle printing every jump.\n" ...\
 		"sm_distbughelp        - Distbug command list.");
 	PrintToConsole(client, "%s", "\nStrafe keys:\n" ...\
 		"W: (or S: A: D:)  forward key\n" ...\
@@ -1027,7 +1038,7 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 // A teleport's destination and the air past the limit aren't part of the jump, so it ends at origin.
 void EndJumpInAir(int client, PlayerData pd, PlayerData failstatPD, const float origin[3], const char[] reason)
 {
-	if (pd.trackingJump && HasAirTick(client, pd) && IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
+	if (pd.trackingJump && HasAirTick(client, pd) && HasReportRecipient(client))
 	{
 		pd.landPos = origin;
 		// TrackJump already counted the move that reached the origin in the Airpath.
@@ -1080,8 +1091,9 @@ void CheckJumpValid(int client, PlayerData pd)
 	}
 	bool possibleEdgebug = !pd.jumpReason[0] && pd.tickMoveCalled && pd.tickMoveVelocityPre[2] < 0.0
 		&& pd.tickMoveVelocity[2] > pd.tickMoveVelocityPre[2] && pd.tickMoveVelocity[2] > -JS_EPSILON;
-	if (pd.tickSideTouched)
+	if (pd.tickSideTouched && !pd.jumpReason[0])
 	{
+		pd.jumpWallTick = pd.tickCount;
 		SetJumpReason(pd, "Touched a wall or slope");
 	}
 	if (pd.tickTouched && !(pd.flags & FL_ONGROUND) && pd.tickMoveVelocityPre[2] > 0.0)
@@ -1186,6 +1198,9 @@ void KeepMissedBlock(PlayerData pd, PlayerData failstatPD)
 	pd.jumpBlockDist = failstatPD.jumpBlockDist;
 	pd.jumpEdge = failstatPD.jumpEdge;
 	pd.jumpLandEdge = failstatPD.jumpLandEdge;
+	// A wall first touched on the crossing tick itself is most often the missed block's face.
+	bool blockFace = failstatPD.jumpWallTick == failstatPD.tickCount;
+	pd.failstatHadReason = (failstatPD.jumpReason[0] && !blockFace) || failstatPD.jumpTypeReason[0];
 }
 
 void OnPlayerJumped(int client, PlayerData pd, JumpType jumpType)
@@ -1375,7 +1390,7 @@ void OnPlayerLanded(int client, PlayerData pd, PlayerData failstatPD, bool jumpb
 	}
 
 	// Everything below only feeds the report.
-	if (!IsSettingEnabled(client, SETTINGS_DISTBUG_ENABLED))
+	if (!HasReportRecipient(client))
 	{
 		ResetJump(pd);
 		return;

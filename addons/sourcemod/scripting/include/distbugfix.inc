@@ -45,6 +45,7 @@ enum
 	SETTINGS_DISABLE_STRAFE_STATS = (1 << 4),
 	SETTINGS_DISABLE_STRAFE_GRAPH = (1 << 5),
 	SETTINGS_ADV_CHAT_STATS       = (1 << 6),
+	SETTINGS_ALWAYS_PRINT         = (1 << 7),
 }
 
 enum JumpType
@@ -273,6 +274,7 @@ enum struct PlayerData
 	bool trackingJump;
 	bool takeoffPending; // jumped this tick, and the move hasn't reached the air yet
 	bool failedJump;
+	bool failstatHadReason; // a reason was set by the tick the failstat crossed takeoff height, other than a wall touch on that tick
 	bool jumpGotFailstats;
 	bool jumpLower; // landed lower than it took off
 	bool jumpHigher; // landed higher than it took off
@@ -280,6 +282,7 @@ enum struct PlayerData
 	bool jumpGrabbedLadder; // ended by grabbing a ladder
 	char jumpReason[64]; // the reason the jump doesn't count, if any
 	char jumpTypeReason[64]; // why the jump breaks its type's rules, if it does
+	int jumpWallTick; // the tick a wall touch became the jump's reason
 	int jumpTouchTicks;
 	float jumpTickSpeed; // the last tick's 2D speed as GOKZ keeps it, for "Invalid gains"
 	bool hitHeadWhileRising; // the last jump touched something while rising, which keeps until the next jump starts

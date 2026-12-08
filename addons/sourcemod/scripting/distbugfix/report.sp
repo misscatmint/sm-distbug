@@ -14,40 +14,40 @@ bool IsSpectating(int spectator, int target)
 	return false;
 }
 
-void ClientAndSpecsPrintChat(int client, const char[] format, any ...)
+bool IsReportRecipient(int recipient, int client)
 {
-	static char message[1024];
-	VFormat(message, sizeof(message), format, 3);
-	CPrintToChat(client, "%s", message);
-
-	for (int spec = 1; spec <= MaxClients; spec++)
-	{
-		if (IsSpectating(spec, client) && IsSettingEnabled(spec, SETTINGS_DISTBUG_ENABLED))
-		{
-			CPrintToChat(spec, "%s", message);
-		}
-	}
+	return (recipient == client || IsSpectating(recipient, client)) && IsSettingEnabled(recipient, SETTINGS_DISTBUG_ENABLED);
 }
 
-void ClientAndSpecsPrintConsole(int client, const char[] format, any ...)
+bool HasReportRecipient(int client)
 {
-	static char message[1024];
-	VFormat(message, sizeof(message), format, 3);
-	PrintToConsole(client, "%s", message);
-
-	for (int spec = 1; spec < MAXPLAYERS; spec++)
+	for (int recipient = 1; recipient <= MaxClients; recipient++)
 	{
-		if (IsSpectating(spec, client) && IsSettingEnabled(spec, SETTINGS_DISTBUG_ENABLED))
+		if (IsReportRecipient(recipient, client))
 		{
-			PrintToConsole(spec, "%s", message);
+			return true;
 		}
 	}
+	return false;
 }
 
 void PrintStats(int client, PlayerData pd)
 {
+	for (int recipient = 1; recipient <= MaxClients; recipient++)
+	{
+		if (IsReportRecipient(recipient, client))
+		{
+			PrintStatsTo(recipient, client, pd);
+		}
+	}
+}
+
+void PrintStatsTo(int recipient, int client, PlayerData pd)
+{
 	// beams!
-	if (IsSettingEnabled(client, SETTINGS_SHOW_VEER_BEAM))
+	// Walk-offs come often, so a Fall's beams wait for sm_distbugalways.
+	bool beams = pd.jumpType != JUMPTYPE_FALL || IsSettingEnabled(recipient, SETTINGS_ALWAYS_PRINT);
+	if (beams && IsSettingEnabled(recipient, SETTINGS_SHOW_VEER_BEAM))
 	{
 		float beamEnd[3];
 		beamEnd[0] = pd.landPos[0];
@@ -63,19 +63,19 @@ void PrintStats(int client, PlayerData pd)
 
 		GCTE_SetupBeamPoints(.start = jumpPos, .end = landPos, .modelIndex = g_beamSprite,
 							 .life = 5.0, .width = 1.0, .endWidth = 1.0, .colour = {255, 255, 255, 95});
-		TE_SendToClient(client);
+		TE_SendToClient(recipient);
 
 		// x axis
 		GCTE_SetupBeamPoints(.start = jumpPos, .end = beamEnd, .modelIndex = g_beamSprite,
 							 .life = 5.0, .width = 1.0, .endWidth = 1.0, .colour = {255, 0, 255, 95});
-		TE_SendToClient(client);
+		TE_SendToClient(recipient);
 		// y axis
 		GCTE_SetupBeamPoints(.start = landPos, .end = beamEnd, .modelIndex = g_beamSprite,
 							 .life = 5.0, .width = 1.0, .endWidth = 1.0, .colour = {0, 255, 0, 95});
-		TE_SendToClient(client);
+		TE_SendToClient(recipient);
 	}
 
-	if (IsSettingEnabled(client, SETTINGS_SHOW_JUMP_BEAM))
+	if (beams && IsSettingEnabled(recipient, SETTINGS_SHOW_JUMP_BEAM))
 	{
 		float beamPos[3];
 		float lastBeamPos[3];
@@ -104,16 +104,31 @@ void PrintStats(int client, PlayerData pd)
 
 			GCTE_SetupBeamPoints(.start = lastBeamPos, .end = beamPos, .modelIndex = g_beamSprite,
 							 .life = 5.0, .width = 1.0, .endWidth = 1.0, .colour = colour);
-			TE_SendToClient(client);
+			TE_SendToClient(recipient);
 		}
 	}
 
+	if (ShouldReport(recipient, client, pd, GOKZ_CHAT_REPORT_OPTION))
+	{
+		FormatChatStats(recipient, client, pd);
+	}
+	if (ShouldReport(recipient, client, pd, GOKZ_CONSOLE_REPORT_OPTION))
+	{
+		PrintConsoleStats(recipient, client, pd);
+	}
+	if (IsSettingEnabled(recipient, SETTINGS_SHOW_HUD_GRAPH))
+	{
+		ShowHudGraph(recipient, client, pd);
+	}
+}
+
+void PrintConsoleStats(int recipient, int client, PlayerData pd)
+{
 	char consoleStats[1024];
 	FormatConsoleHeader(client, pd, consoleStats, sizeof(consoleStats));
-	FormatChatStats(client, pd);
-	ClientAndSpecsPrintConsole(client, "%s", consoleStats);
+	PrintToConsole(recipient, "%s", consoleStats);
 
-	if (!IsSettingEnabled(client, SETTINGS_DISABLE_STRAFE_STATS))
+	if (!IsSettingEnabled(recipient, SETTINGS_DISABLE_STRAFE_STATS))
 	{
 		// Each ext bracket pads to the widest of its kind in the table, from (+0.00)'s 7, and Loss to one more than its widest, from 7, so the columns stay aligned.
 		int gainExtWidth = 7;
@@ -136,7 +151,7 @@ void PrintStats(int client, PlayerData pd)
 		char lossLabel[32] = "Loss";
 		PadRight(gainLabel, sizeof(gainLabel), 8 + gainExtWidth);
 		PadRight(lossLabel, sizeof(lossLabel), 2 + lossWidth + lossExtWidth);
-		ClientAndSpecsPrintConsole(client, "\n #.  Sync  %s%sMax      Airtime  BA  OL  DA  Width  AvgGain  GainEff  AngRatio(Avg/Med/Max)",
+		PrintToConsole(recipient, "\n #.  Sync  %s%sMax      Airtime  BA  OL  DA  Width  AvgGain  GainEff  AngRatio(Avg/Med/Max)",
 			gainLabel, lossLabel);
 		for (int s = 0; s < listed; s++)
 		{
@@ -174,7 +189,7 @@ void PrintStats(int client, PlayerData pd)
 				FormatRounded(most, sizeof(most), strafe.angRatioMax, 2);
 				FormatEx(angRatio, sizeof(angRatio), "%s/%s/%s", avg, med, most);
 			}
-			ClientAndSpecsPrintConsole(client, "%2i.%4i%%%s %s%s %s%s%s%6i%4i%4i%s°%s     %-9s%s",
+			PrintToConsole(recipient, "%2i.%4i%%%s %s%s %s%s%s%6i%4i%4i%s°%s     %-9s%s",
 				s + 1,
 				Percent(strafe.sync, strafe.calls),
 				gain,
@@ -195,7 +210,7 @@ void PrintStats(int client, PlayerData pd)
 		if (pd.strafeCount > listed)
 		{
 			int more = pd.strafeCount - listed;
-			ClientAndSpecsPrintConsole(client, "... %i more %s, counted in the totals", more, more == 1 ? "strafe" : "strafes");
+			PrintToConsole(recipient, "... %i more %s, counted in the totals", more, more == 1 ? "strafe" : "strafes");
 		}
 	}
 
@@ -216,36 +231,31 @@ void PrintStats(int client, PlayerData pd)
 				FormatEx(grab, sizeof(grab), " | %s%i Grab", pd.jumpGrab > 0 ? "+" : "", pd.jumpGrab);
 			}
 		}
-		ClientAndSpecsPrintConsole(client, "\nLadder: %ss Attached%s", attached, grab);
+		PrintToConsole(recipient, "\nLadder: %ss Attached%s", attached, grab);
 	}
 
-	char forwardRow[1024];
-	char keysLeft[1024];
-	char keysRight[1024];
-	char mouseLeft[1024];
-	char mouseRight[1024];
-	char speedRow[1024];
-	BuildConsoleGraph(client, pd, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, sizeof(forwardRow));
-	// The rows are built a byte per column, and █ takes three, so it replaces | only here.
-	ReplaceString(forwardRow, sizeof(forwardRow), "|", "█");
-	ReplaceString(keysLeft, sizeof(keysLeft), "|", "█");
-	ReplaceString(keysRight, sizeof(keysRight), "|", "█");
-	ReplaceString(mouseLeft, sizeof(mouseLeft), "|", "█");
-	ReplaceString(mouseRight, sizeof(mouseRight), "|", "█");
-	if (!IsSettingEnabled(client, SETTINGS_DISABLE_STRAFE_GRAPH))
+	if (!IsSettingEnabled(recipient, SETTINGS_DISABLE_STRAFE_GRAPH))
 	{
+		char forwardRow[1024];
+		char keysLeft[1024];
+		char keysRight[1024];
+		char mouseLeft[1024];
+		char mouseRight[1024];
+		char speedRow[1024];
+		BuildConsoleGraph(client, pd, forwardRow, keysLeft, keysRight, mouseLeft, mouseRight, speedRow, sizeof(forwardRow));
+		// The rows are built a byte per column, and █ takes three, so it replaces | only here.
+		ReplaceString(forwardRow, sizeof(forwardRow), "|", "█");
+		ReplaceString(keysLeft, sizeof(keysLeft), "|", "█");
+		ReplaceString(keysRight, sizeof(keysRight), "|", "█");
+		ReplaceString(mouseLeft, sizeof(mouseLeft), "|", "█");
+		ReplaceString(mouseRight, sizeof(mouseRight), "|", "█");
 		// One row per print, since a print holds at most 1024 bytes.
-		ClientAndSpecsPrintConsole(client, "\nStrafe keys:\n%c: %s", GetButtonLetter(pd.forwardButton), forwardRow);
-		ClientAndSpecsPrintConsole(client, "L: %s", keysLeft);
-		ClientAndSpecsPrintConsole(client, "R: %s", keysRight);
-		ClientAndSpecsPrintConsole(client, "Mouse movement/speed:\nL: %s", mouseLeft);
-		ClientAndSpecsPrintConsole(client, "R: %s", mouseRight);
-		ClientAndSpecsPrintConsole(client, "S: %s\n\n", speedRow);
-	}
-
-	if (IsSettingEnabled(client, SETTINGS_SHOW_HUD_GRAPH))
-	{
-		ShowHudGraph(client, pd);
+		PrintToConsole(recipient, "\nStrafe keys:\n%c: %s", GetButtonLetter(pd.forwardButton), forwardRow);
+		PrintToConsole(recipient, "L: %s", keysLeft);
+		PrintToConsole(recipient, "R: %s", keysRight);
+		PrintToConsole(recipient, "Mouse movement/speed:\nL: %s", mouseLeft);
+		PrintToConsole(recipient, "R: %s", mouseRight);
+		PrintToConsole(recipient, "S: %s\n\n", speedRow);
 	}
 }
 
@@ -545,7 +555,7 @@ bool DoesJumpCount(PlayerData pd)
 		&& pd.jumpType != JUMPTYPE_FALL;
 }
 
-void FormatChatStats(int client, PlayerData pd)
+void FormatChatStats(int recipient, int client, PlayerData pd)
 {
 	char color[8];
 	GetJumpColour(client, pd, color, sizeof(color));
@@ -595,7 +605,7 @@ void FormatChatStats(int client, PlayerData pd)
 	char distance[16];
 	// Cut off, never rounded up, as SourceMod's %f prints it.
 	FormatEx(distance, sizeof(distance), "%.1f", pd.jumpDistance);
-	ClientAndSpecsPrintChat(client, CHAT_PREFIX..." %s%s%s{g}: %s%s{g} | {ol}%i {g}%s | {ol}%i%% {g}Sync | {ol}%i {g}Pre | {ol}%i {g}Max%s%s%s",
+	CPrintToChat(recipient, CHAT_PREFIX..." %s%s%s{g}: %s%s{g} | {ol}%i {g}%s | {ol}%i%% {g}Sync | {ol}%i {g}Pre | {ol}%i {g}Max%s%s%s",
 		color,
 		g_jumpTypes[pd.jumpType],
 		pd.failedJump ? "-F" : "",
@@ -611,7 +621,7 @@ void FormatChatStats(int client, PlayerData pd)
 		tick
 	);
 
-	if (!IsSettingEnabled(client, SETTINGS_ADV_CHAT_STATS))
+	if (!IsSettingEnabled(recipient, SETTINGS_ADV_CHAT_STATS))
 	{
 		return;
 	}
@@ -654,7 +664,7 @@ void FormatChatStats(int client, PlayerData pd)
 	FormatRounded(airpath, sizeof(airpath), pd.jumpAirpath, 3);
 	FormatOffset(pd, offset, sizeof(offset));
 
-	ClientAndSpecsPrintChat(client, "%s{ol}%s {g}Height | {ol}%ss {g}Airtime | {ol}%s {g}GainEff | {ol}%s {g}Airpath | {ol}%i%% {g}BA | {ol}%i%% {g}OL | {ol}%i%% {g}DA%s%s | {ol}%s {g}Offset%s",
+	CPrintToChat(recipient, "%s{ol}%s {g}Height | {ol}%ss {g}Airtime | {ol}%s {g}GainEff | {ol}%s {g}Airpath | {ol}%i%% {g}BA | {ol}%i%% {g}OL | {ol}%i%% {g}DA%s%s | {ol}%s {g}Offset%s",
 		block,
 		height,
 		airtime,
@@ -808,7 +818,7 @@ void SetGraphColumn(int column, char[] forwardRow, char[] keysLeft, char[] keysR
 }
 
 // Labels go at each row's right end, since the panel's font is proportional.
-void ShowHudGraph(int client, PlayerData pd)
+void ShowHudGraph(int recipient, int client, PlayerData pd)
 {
 	char hudStrafeLeft[4096];
 	int hslIndex;
@@ -920,5 +930,5 @@ void ShowHudGraph(int client, PlayerData pd)
 		hudStrafeLeft, hudStrafeRight, hudMouse, hudSpeed);
 
 	// TODO: sometimes just after a previous panel has faded out a new panel can't be shown, fix!
-	ShowPanel(client, 3, strafeGraph);
+	ShowPanel(recipient, 3, strafeGraph);
 }
