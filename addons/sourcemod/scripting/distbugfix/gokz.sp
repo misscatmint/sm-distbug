@@ -20,12 +20,30 @@ static char typeKeys[JumpType][] = {
 };
 static float tiers[JumpType][MODE_COUNT][DISTANCETIER_COUNT];
 static bool tiersLoaded;
+static char sounds[DISTANCETIER_COUNT][256];
+static bool soundsLoaded;
 
 void OnMapStart_GOKZ()
 {
 	KeyValues kv = new KeyValues("tiers");
 	tiersLoaded = LoadTiers(kv);
 	delete kv;
+	kv = new KeyValues("sounds");
+	soundsLoaded = LoadSounds(kv);
+	delete kv;
+}
+
+static bool LoadSounds(KeyValues kv)
+{
+	if (!kv.ImportFromFile(GOKZ_SOUNDS_CFG))
+	{
+		return false;
+	}
+	for (int tier = DistanceTier_Impressive; tier < DISTANCETIER_COUNT; tier++)
+	{
+		kv.GetString(tierKeys[tier], sounds[tier], sizeof(sounds[]));
+	}
+	return true;
 }
 
 static bool LoadTiers(KeyValues kv)
@@ -150,4 +168,24 @@ bool ShouldReport(int recipient, int jumper, PlayerData pd, const char[] gokzOpt
 		return GCIsFloatInRange(pd.jumpDistance, g_jumpRange[pd.jumpType][0].FloatValue, g_jumpRange[pd.jumpType][1].FloatValue);
 	}
 	return minTier != 0 && tier >= minTier;
+}
+
+// GOKZ plays its own sound when the recipient's GOKZ jumpstats are on, unless the jumper's always-report replaces it.
+void PlayJumpstatSound(int recipient, int jumper, PlayerData pd)
+{
+	if (!soundsLoaded || !LibraryExists(GOKZ_JUMPSTATS_LIBRARY) || !DoesJumpCount(pd))
+	{
+		return;
+	}
+	int tier = GetJumpTier(jumper, pd);
+	if (tier <= DistanceTier_Meh
+		|| GOKZ_GetOption(recipient, GOKZ_MASTER_OPTION) != 0 && GOKZ_GetOption(jumper, GOKZ_ALWAYS_OPTION) != 1)
+	{
+		return;
+	}
+	int minTier = GOKZ_GetOption(recipient, GOKZ_SOUND_OPTION);
+	if (minTier != 0 && minTier <= tier)
+	{
+		GOKZ_EmitSoundToClient(recipient, sounds[tier], _, "Jumpstats");
+	}
 }

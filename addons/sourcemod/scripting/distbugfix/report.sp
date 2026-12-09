@@ -116,6 +116,7 @@ void PrintStatsTo(int recipient, int client, PlayerData pd)
 	{
 		PrintConsoleStats(recipient, client, pd);
 	}
+	PlayJumpstatSound(recipient, client, pd);
 	if (IsSettingEnabled(recipient, SETTINGS_SHOW_HUD_GRAPH))
 	{
 		ShowHudGraph(recipient, client, pd);

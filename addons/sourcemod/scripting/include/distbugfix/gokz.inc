@@ -10,7 +10,11 @@
 #define GOKZ_JUMPSTATS_LIBRARY "gokz-jumpstats"
 #define GOKZ_CHAT_REPORT_OPTION    "GOKZ JS - Chat Report" // a minimum tier, 0 off
 #define GOKZ_CONSOLE_REPORT_OPTION "GOKZ JS - Console Report"
+#define GOKZ_MASTER_OPTION     "GOKZ JS - Master Switch" // 0 off
+#define GOKZ_ALWAYS_OPTION     "GOKZ JS - Jumpstats Always" // 1 on
+#define GOKZ_SOUND_OPTION      "GOKZ JS - Sounds" // a minimum tier, 0 off
 #define GOKZ_TIERS_CFG         "cfg/sourcemod/gokz/gokz-jumpstats-tiers.cfg"
+#define GOKZ_SOUNDS_CFG        "cfg/sourcemod/gokz/gokz-jumpstats-sounds.cfg"
 #define GOKZ_MAX_JUMP_DISTANCE 500.0 // JS_MAX_JUMP_DISTANCE
 
 enum
@@ -49,3 +53,13 @@ native any GOKZ_GetOption(int client, const char[] option);
  * @return              Whether player's last takeoff was a GOKZ perfect b-hop.
  */
 native bool GOKZ_GetHitPerf(int client);
+
+/**
+ * Emit a sound to a player via GOKZ Core.
+ *
+ * @param client        Client index.
+ * @param sample        Sound file name relative to the "sound" folder.
+ * @param volume        Sound volume.
+ * @param description   Optional description.
+ */
+native void GOKZ_EmitSoundToClient(int client, const char[] sample, float volume = SNDVOL_NORMAL, const char[] description = "");
