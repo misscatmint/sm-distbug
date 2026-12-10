@@ -6,6 +6,10 @@
 		{
 			"CGameMovement::player"				"4"
 			"CGameMovement::mv"					"8"
+			"CMoveData::m_vecViewAngles"		"12"
+			"CMoveData::m_nButtons"			"36"
+			"CMoveData::m_flForwardMove"		"44"
+			"CMoveData::m_flSideMove"			"48"
 			"CMoveData::m_flMaxSpeed"			"56"
 			"CMoveData::m_vecVelocity"			"64"
 			"CMoveData::m_vecAbsOrigin"			"172"
@@ -42,6 +46,13 @@
 		// DHooks shares these names across every plugin's gamedata.
 		"Functions"
 		{
+			"distbugfix::CCSGameMovement::PlayerMove"
+			{
+				"signature" "CCSGameMovement::PlayerMove"
+				"callconv"  "thiscall"
+				"this"      "address"
+				"return"    "void"
+			}
 			"distbugfix::CGameMovement::TryPlayerMove"
 			{
 				"signature" "CGameMovement::TryPlayerMove"
@@ -103,6 +114,12 @@
 		}
 		"Signatures"
 		{
+			"CCSGameMovement::PlayerMove"
+			{
+				"library"	"server"
+				"windows"	"\x2A\x2A\x2A\x2A\x2A\x2A\x2A\x2A\xF9\x8B\x8F\x2A\x2A\x2A\x2A\xE8"
+				"linux"		"\x55\x89\xE5\x57\x56\x53\x83\xEC\x48\x8B\x5D\x08\xFF\xB3\x54\x0E\x00\x00"
+			}
 			"CGameMovement::AirAccelerate"
 			{
 				"library" 	"server"

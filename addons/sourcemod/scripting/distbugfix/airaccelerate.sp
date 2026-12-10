@@ -5,6 +5,10 @@ static int gameMovementMvOffset;
 static int moveDataVelocityOffset;
 static int moveDataOriginOffset;
 static int moveDataMaxSpeedOffset;
+static int moveDataViewAnglesOffset;
+static int moveDataButtonsOffset;
+static int moveDataForwardMoveOffset;
+static int moveDataSideMoveOffset;
 static int entityRefOffset;
 static int traceEndposOffset;
 static int tracePlaneOffset;
@@ -25,6 +29,10 @@ void OnPluginStart_AirAccelerate()
 	moveDataVelocityOffset = GetGameDataKey(gameData, "CMoveData::m_vecVelocity");
 	moveDataOriginOffset = GetGameDataKey(gameData, "CMoveData::m_vecAbsOrigin");
 	moveDataMaxSpeedOffset = GetGameDataKey(gameData, "CMoveData::m_flMaxSpeed");
+	moveDataViewAnglesOffset = GetGameDataKey(gameData, "CMoveData::m_vecViewAngles");
+	moveDataButtonsOffset = GetGameDataKey(gameData, "CMoveData::m_nButtons");
+	moveDataForwardMoveOffset = GetGameDataKey(gameData, "CMoveData::m_flForwardMove");
+	moveDataSideMoveOffset = GetGameDataKey(gameData, "CMoveData::m_flSideMove");
 	traceEndposOffset = GetGameDataKey(gameData, "CGameTrace::endpos");
 	tracePlaneOffset = GetGameDataKey(gameData, "CGameTrace::plane");
 
@@ -57,6 +65,12 @@ void OnPluginStart_AirAccelerate()
 		|| !detour.Enable(Hook_Post, Detour_AirAcceleratePost))
 	{
 		SetFailState("Failed to enable the CGameMovement::AirAccelerate detour.");
+	}
+
+	DynamicDetour playerMove = DynamicDetour.FromConf(gameData, "distbugfix::CCSGameMovement::PlayerMove");
+	if (!playerMove || !playerMove.Enable(Hook_Post, Detour_PlayerMovePost))
+	{
+		SetFailState("Failed to enable the CCSGameMovement::PlayerMove detour.");
 	}
 
 	DynamicDetour tryPlayerMove = DynamicDetour.FromConf(gameData, "distbugfix::CGameMovement::TryPlayerMove");
@@ -129,6 +143,34 @@ static float GetMoveDataMaxSpeed(Address mv)
 	return view_as<float>(LoadFromAddress(mv + view_as<Address>(moveDataMaxSpeedOffset), NumberType_Int32));
 }
 
+static void GetMoveDataViewAngles(Address mv, float angles[3])
+{
+	for (int i = 0; i < 3; i++)
+	{
+		angles[i] = view_as<float>(LoadFromAddress(mv + view_as<Address>(moveDataViewAnglesOffset + i * 4), NumberType_Int32));
+	}
+}
+
+// After the move, so every plugin's changes to its inputs are in, and still before PostThink.
+public MRESReturn Detour_PlayerMovePost(Address gameMovement)
+{
+	int client = GetClientFromGameMovement(gameMovement);
+	if (!GCIsValidClient(client, true))
+	{
+		return MRES_Ignored;
+	}
+
+	Address mv = GetMoveData(gameMovement);
+	g_pd[client].forwardmove = view_as<float>(LoadFromAddress(mv + view_as<Address>(moveDataForwardMoveOffset), NumberType_Int32));
+	g_pd[client].sidemove = view_as<float>(LoadFromAddress(mv + view_as<Address>(moveDataSideMoveOffset), NumberType_Int32));
+	if (LoadFromAddress(mv + view_as<Address>(moveDataButtonsOffset), NumberType_Int32) & IN_JUMP)
+	{
+		g_pd[client].lastJumpHeldTick = g_pd[client].tickCount;
+	}
+	GetMoveDataViewAngles(mv, g_pd[client].moveAngles);
+	return MRES_Ignored;
+}
+
 public MRESReturn Detour_AirAccelerate(Address gameMovement, DHookParam params)
 {
 	int client = GetClientFromGameMovement(gameMovement);
@@ -170,7 +212,7 @@ public MRESReturn Detour_AirAcceleratePost(Address gameMovement, DHookParam para
 	g_pd[client].tickCall.airMaxWishspeed = airMaxWishspeed.FloatValue;
 	g_pd[client].tickCall.maxspeed = GetMoveDataMaxSpeed(GetMoveData(gameMovement));
 	float angles[3];
-	GetClientEyeAngles(client, angles);
+	GetMoveDataViewAngles(GetMoveData(gameMovement), angles);
 	g_pd[client].tickCall.currentYaw = angles[1];
 
 	// AirMove adds the base velocity before TryPlayerMove.

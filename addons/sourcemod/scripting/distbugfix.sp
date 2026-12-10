@@ -465,12 +465,6 @@ public Action OnPlayerRunCmd(int client, int& buttons, int& impulse, float vel[3
 		return Plugin_Continue;
 	}
 	
-	g_pd[client].sidemove    = vel[1];
-	g_pd[client].forwardmove = vel[0];
-	if (buttons & IN_JUMP)
-	{
-		g_pd[client].lastJumpHeldTick = g_pd[client].tickCount;
-	}
 	// Read before the move, which applies a base velocity set by an output and clears it, as GOKZ reads it.
 	float baseVelocity[3];
 	GetEntPropVector(client, Prop_Data, "m_vecBaseVelocity", baseVelocity);
@@ -498,7 +492,7 @@ public void PlayerPostThink(int client)
 	g_pd[client].lastAngles   = g_pd[client].angles;
 	g_pd[client].lastVelocity = g_pd[client].velocity;
 	GetClientAbsOrigin(client, g_pd[client].position);
-	GetClientEyeAngles(client, g_pd[client].angles);
+	g_pd[client].angles = g_pd[client].moveAngles;
 	GCGetClientVelocity(client, g_pd[client].velocity);
 	// A teleport after this tick's move ends the jump with this tick, as the move left the player.
 	bool teleportedAfterMove = g_pd[client].teleportedAfterMove;
@@ -1071,9 +1065,6 @@ void SwapTeleported(PlayerData pd)
 	swap = pd.position;
 	pd.position = pd.teleportPos;
 	pd.teleportPos = swap;
-	swap = pd.angles;
-	pd.angles = pd.teleportAngles;
-	pd.teleportAngles = swap;
 	swap = pd.velocity;
 	pd.velocity = pd.teleportVelocity;
 	pd.teleportVelocity = swap;

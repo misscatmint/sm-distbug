@@ -250,6 +250,7 @@ enum struct PlayerData
 	float gravity;
 	float angles[3];
 	float lastAngles[3];
+	float moveAngles[3]; // the view angles the last move ran with
 	float position[3];
 	float lastPosition[3];
 	float velocity[3];
@@ -340,7 +341,6 @@ enum struct PlayerData
 	bool teleportedBeforeMove;
 	bool teleportedAfterMove;
 	float teleportPos[3];
-	float teleportAngles[3];
 	float teleportVelocity[3];
 	TickRecord tick; // this tick
 

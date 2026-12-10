@@ -83,6 +83,5 @@ static void OnPlayerTeleported(int client)
 	}
 	g_pd[client].teleportedAfterMove = true;
 	GetClientAbsOrigin(client, g_pd[client].teleportPos);
-	GetClientEyeAngles(client, g_pd[client].teleportAngles);
 	GCGetClientVelocity(client, g_pd[client].teleportVelocity);
 }
