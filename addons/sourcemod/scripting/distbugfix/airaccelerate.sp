@@ -68,7 +68,8 @@ void OnPluginStart_AirAccelerate()
 	}
 
 	DynamicDetour playerMove = DynamicDetour.FromConf(gameData, "distbugfix::CCSGameMovement::PlayerMove");
-	if (!playerMove || !playerMove.Enable(Hook_Post, Detour_PlayerMovePost))
+	if (!playerMove || !playerMove.Enable(Hook_Pre, Detour_PlayerMove)
+		|| !playerMove.Enable(Hook_Post, Detour_PlayerMovePost))
 	{
 		SetFailState("Failed to enable the CCSGameMovement::PlayerMove detour.");
 	}
@@ -149,6 +150,17 @@ static void GetMoveDataViewAngles(Address mv, float angles[3])
 	{
 		angles[i] = view_as<float>(LoadFromAddress(mv + view_as<Address>(moveDataViewAnglesOffset + i * 4), NumberType_Int32));
 	}
+}
+
+// At PostThink a fake client the move took off its ladder already reads as walking, so keep its movetype from before the move.
+public MRESReturn Detour_PlayerMove(Address gameMovement)
+{
+	int client = GetClientFromGameMovement(gameMovement);
+	if (GCIsValidClient(client, true) && IsFakeClient(client))
+	{
+		g_pd[client].moveStartMovetype = GetEntityMoveType(client);
+	}
+	return MRES_Ignored;
 }
 
 // After the move, so every plugin's changes to its inputs are in, and still before PostThink.

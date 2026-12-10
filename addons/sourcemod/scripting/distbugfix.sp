@@ -510,6 +510,16 @@ public void PlayerPostThink(int client)
 	// Read first, so the tick that leaves a ladder counts as the first in the air.
 	g_pd[client].lastMovetype = g_pd[client].movetype;
 	g_pd[client].movetype = GetEntityMoveType(client);
+	// GOKZ's replays put a bot on a ladder before its move and the move drops it off, so its ladder ticks read as walking.
+	bool lastBotLadder = g_pd[client].botLadder;
+	g_pd[client].botLadder = IsFakeClient(client)
+		&& g_pd[client].moveStartMovetype == MOVETYPE_LADDER
+		&& g_pd[client].movetype != MOVETYPE_LADDER
+		&& g_pd[client].lastMovetype != MOVETYPE_LADDER;
+	if (g_pd[client].botLadder)
+	{
+		g_pd[client].lastGroundPosWalkedOff = false;
+	}
 	if (g_pd[client].movetype == MOVETYPE_LADDER)
 	{
 		// Jump held inside the window a grab opens leaves the speed untouched, which is a ladder glide.
@@ -529,7 +539,7 @@ public void PlayerPostThink(int client)
 		g_pd[client].framesInAir = 0;
 		g_pd[client].framesOnGround++;
 	}
-	else if (g_pd[client].movetype != MOVETYPE_LADDER)
+	else if (g_pd[client].movetype != MOVETYPE_LADDER && !g_pd[client].botLadder)
 	{
 		g_pd[client].framesInAir++;
 		g_pd[client].framesOnGround = 0;
@@ -550,7 +560,8 @@ public void PlayerPostThink(int client)
 		g_pd[client].lastNoclipTick = g_pd[client].tickCount;
 	}
 	bool walkedOff;
-	if (g_pd[client].framesInAir == 1 && !g_pd[client].airFromJump)
+	if (g_pd[client].framesInAir == 1 && !g_pd[client].airFromJump
+		&& !g_pd[client].botLadder && !lastBotLadder)
 	{
 		g_pd[client].lastGroundPos = g_pd[client].lastPosition;
 		g_pd[client].lastGroundPosWalkedOff = true;
@@ -645,7 +656,7 @@ void RecordTick(PlayerData pd)
 			|| pd.tickCall.velocityPost[1] != pd.velocity[1];
 	}
 	pd.tick.ducked = !!(pd.flags & FL_DUCKING);
-	pd.tick.ladder = pd.movetype == MOVETYPE_LADDER;
+	pd.tick.ladder = pd.movetype == MOVETYPE_LADDER || pd.botLadder;
 	pd.tick.contact = pd.tick.ladder || !!(pd.flags & FL_ONGROUND);
 	pd.tick.jumped = pd.airFromJump;
 }
@@ -949,7 +960,7 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		}
 	}
 	
-	if (pd.lastMovetype == MOVETYPE_WALK && pd.movetype == MOVETYPE_LADDER)
+	if ((pd.lastMovetype == MOVETYPE_WALK && pd.movetype == MOVETYPE_LADDER) || pd.botLadder)
 	{
 		pd.jumpGrabbedLadder = true;
 		// Each glide of a chain is its own LAG, ending at the next grab.

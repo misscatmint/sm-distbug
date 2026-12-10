@@ -244,6 +244,8 @@ enum struct PlayerData
 	int framesInAir;
 	MoveType movetype;
 	MoveType lastMovetype;
+	MoveType moveStartMovetype; // a fake client's movetype when its last move started
+	bool botLadder; // a fake client's move started on a ladder and left it on another movetype
 	float stamina;
 	float forwardmove;
 	float sidemove;
