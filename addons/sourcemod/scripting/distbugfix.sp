@@ -958,6 +958,13 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		}
 	}
 	
+	// GOKZ's KZTimer mode gives a player no max speed until their first ground tick, so such a bot doesn't follow its recording.
+	if (IsFakeClient(client) && pd.tickCall.called && pd.tickCall.maxspeed <= 0.0)
+	{
+		ResetJump(pd);
+		return;
+	}
+
 	if ((pd.lastMovetype == MOVETYPE_WALK && pd.movetype == MOVETYPE_LADDER) || pd.botLadder)
 	{
 		pd.jumpGrabbedLadder = true;
