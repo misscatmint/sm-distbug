@@ -484,6 +484,11 @@ public void PlayerPostThink(int client)
 	}
 	
 	int flags = GetEntityFlags(client);
+	// Playback can rewrite a fake client's flags, as GOKZ replays drop FL_ONGROUND when ducked, and its ground entity stays right.
+	if (IsFakeClient(client))
+	{
+		flags = GetEntPropEnt(client, Prop_Data, "m_hGroundEntity") != -1 ? flags | FL_ONGROUND : flags & ~FL_ONGROUND;
+	}
 	g_pd[client].lastButtons = g_pd[client].buttons;
 	g_pd[client].buttons = GetClientButtons(client);
 	g_pd[client].lastFlags = g_pd[client].flags;
@@ -1113,7 +1118,8 @@ void CheckJumpValid(int client, PlayerData pd)
 		{
 			speed = actualSpeed;
 		}
-		else if (FloatAbs(actualSpeed) > EPSILON)
+		// Not for fake clients, whose playback can move them between reads, as GOKZ skips its own check for them.
+		else if (FloatAbs(actualSpeed) > EPSILON && !IsFakeClient(client))
 		{
 			SetJumpReason(pd, "Invalid gains");
 		}
