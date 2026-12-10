@@ -610,8 +610,7 @@ public void PlayerPostThink(int client)
 	{
 		if (g_pd[client].trackingJump)
 		{
-			g_pd[client].jumpReason[0] = '\0';
-			EndJumpInAir(client, g_pd[client], g_failstatPD[client], g_pd[client].position, "Teleported");
+			EndJumpAtTeleport(client, g_pd[client], g_failstatPD[client], g_pd[client].position);
 		}
 		SwapTeleported(g_pd[client]);
 	}
@@ -954,8 +953,7 @@ void TrackJump(int client, PlayerData pd, PlayerData failstatPD)
 		// A teleport before this tick's move ends the jump with the tick before.
 		if (pd.teleportedBeforeMove || moveLength > g_maxvelocity.FloatValue * 1.73205081 * frametime)
 		{
-			pd.jumpReason[0] = '\0';
-			EndJumpInAir(client, pd, failstatPD, pd.lastPosition, "Teleported");
+			EndJumpAtTeleport(client, pd, failstatPD, pd.lastPosition);
 			return;
 		}
 	}
@@ -1073,6 +1071,18 @@ void EndJumpInAir(int client, PlayerData pd, PlayerData failstatPD, const float 
 		PrintStats(client, pd);
 	}
 	ResetJump(pd);
+}
+
+void EndJumpAtTeleport(int client, PlayerData pd, PlayerData failstatPD, const float origin[3])
+{
+	// A bot's teleports come from playback controls, its recorded teleports or the map, so its jump ends unprinted.
+	if (IsFakeClient(client))
+	{
+		ResetJump(pd);
+		return;
+	}
+	pd.jumpReason[0] = '\0';
+	EndJumpInAir(client, pd, failstatPD, origin, "Teleported");
 }
 
 void SwapTeleported(PlayerData pd)
