@@ -502,14 +502,22 @@ void FormatConsoleHeader(int client, PlayerData pd, char[] buffer, int maxlength
 	FormatRounded(crouched, sizeof(crouched), pd.jumpDuck * tickInterval, 2);
 	FormatRounded(jumpoffAngle, sizeof(jumpoffAngle), pd.jumpJumpoffAngle, 3);
 
+	char mode[8];
+	int gokzMode = GetGOKZMode(client);
+	if (gokzMode != -1)
+	{
+		FormatEx(mode, sizeof(mode), "%s | ", gC_ModeNamesShort[gokzMode]);
+	}
+
 	FormatEx(buffer, maxlength, "\n"...CONSOLE_PREFIX..." %s%s: %s%s\n"...\
-		"%i %s | %s%% Sync | %s Pre | %s Max | %i%% BA | %i%% OL | %i%% DA | %s Height%s%s\n"...\
+		"%s%i %s | %s%% Sync | %s Pre | %s Max | %i%% BA | %i%% OL | %i%% DA | %s Height%s%s\n"...\
 		"%s GainEff | %s Airpath | %s Deviation | %s Airtime | %s Offset | %s/%s Crouched | %s Jumpoff Angle",
 		pd.failedJump ? "FAILED " : "",
 		pd.jumpType == JUMPTYPE_FALL ? "Fall" : g_jumpTypes[pd.jumpType],
 		distance,
 		brackets,
 
+		mode,
 		pd.strafeCount,
 		pd.strafeCount == 1 ? "Strafe" : "Strafes",
 		sync,

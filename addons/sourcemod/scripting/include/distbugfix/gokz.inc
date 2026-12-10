@@ -25,6 +25,13 @@ enum
 	MODE_COUNT
 };
 
+stock char gC_ModeNamesShort[MODE_COUNT][] =
+{
+	"VNL",
+	"SKZ",
+	"KZT"
+};
+
 enum
 {
 	DistanceTier_None = 0,
